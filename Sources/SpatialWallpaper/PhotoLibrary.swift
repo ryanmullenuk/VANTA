@@ -39,8 +39,8 @@ final class PhotoLibrary: ObservableObject {
             }
             // Finish imports that were interrupted when the app last quit.
             if !LayerStore.isComplete(dir(item.id)) {
-                if let path = item.sourcePath, FileManager.default.fileExists(atPath: path) {
-                    enqueue(item.id, URL(fileURLWithPath: path))
+                if let source = pendingSource(item.id) {
+                    enqueue(item.id, source)
                 } else {
                     failures[item.id] = "The original file is no longer available."
                 }
@@ -51,6 +51,20 @@ final class PhotoLibrary: ObservableObject {
     private var indexURL: URL { root.appendingPathComponent("index.json") }
     func dir(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString, isDirectory: true) }
     func originalURL(_ id: UUID) -> URL { dir(id).appendingPathComponent("original.jpg") }
+
+    /// Imports work from a private copy of the photo, made while the app still has permission to read it.
+    /// The App Store sandbox only grants access to a dropped or chosen file until the app quits, so this
+    /// lets interrupted imports resume and Try Again work later. The copy is deleted once processing succeeds.
+    private func stagedCopy(_ id: UUID) -> URL? {
+        (try? FileManager.default.contentsOfDirectory(at: dir(id), includingPropertiesForKeys: nil))?
+            .first { $0.lastPathComponent.hasPrefix("source.") }
+    }
+
+    private func pendingSource(_ id: UUID) -> URL? {
+        if let copy = stagedCopy(id) { return copy }
+        if let path = item(id)?.sourcePath, FileManager.default.isReadableFile(atPath: path) { return URL(fileURLWithPath: path) }
+        return nil
+    }
 
     func isReady(_ id: UUID) -> Bool { !pending.contains(id) && LayerStore.isComplete(dir(id)) }
     var readyItems: [PhotoItem] { items.filter { isReady($0.id) } }
@@ -68,7 +82,9 @@ final class PhotoLibrary: ObservableObject {
                 thumbnails[id] = NSImage(cgImage: thumb, size: .zero)
             }
             items.append(PhotoItem(id: id, name: url.deletingPathExtension().lastPathComponent, added: Date(), sourcePath: url.path))
-            enqueue(id, url)
+            let ext = url.pathExtension.isEmpty ? "img" : url.pathExtension.lowercased()
+            let copy = dir(id).appendingPathComponent("source.\(ext)")
+            enqueue(id, (try? FileManager.default.copyItem(at: url, to: copy)) != nil ? copy : url)
             ids.append(id)
         }
         saveIndex()
@@ -76,9 +92,9 @@ final class PhotoLibrary: ObservableObject {
     }
 
     func retry(_ id: UUID) {
-        guard let path = item(id)?.sourcePath, FileManager.default.fileExists(atPath: path) else { return }
+        guard let source = pendingSource(id) else { return }
         failures[id] = nil
-        enqueue(id, URL(fileURLWithPath: path))
+        enqueue(id, source)
     }
 
     /// Removes the app's processed copy. The original photo file is never touched.
@@ -133,6 +149,7 @@ final class PhotoLibrary: ObservableObject {
                 }.value
                 pending.removeAll { $0 == id }
                 failures[id] = nil
+                if let copy = stagedCopy(id) { try? FileManager.default.removeItem(at: copy) }
                 if items.contains(where: { $0.id == id }) {
                     remember(id, layers)
                     onItemReady?(id)

@@ -39,3 +39,20 @@ The app is ad-hoc signed. To share it with others you'd need a Developer ID sign
 | `ContentView.swift` | Main window and menu bar UI |
 
 Debug: `SpatialWallpaper --extract <photo> <outdir>` writes the depth map; `--render` also writes frames at the pointer extremes.
+
+## Mac App Store release
+
+`VANTA Spatial.xcodeproj` builds the App Store version (bundle ID `com.vanta.spatial`, sandboxed, team `82XX49T84C`).
+The Swift package and `scripts/` are still there for quick local builds.
+
+1. Run `./scripts/fetch-model.sh` once if `Models/` is missing (the project bundles the depth model from there).
+2. Open `VANTA Spatial.xcodeproj` in Xcode. Under Settings → Accounts, make sure your developer account is signed in.
+3. In App Store Connect, create a new **macOS** app with bundle ID `com.vanta.spatial`. Xcode registers the ID for you the first time you sign.
+4. Set the run destination to **My Mac**, bump **Version / Build** in the target's General tab when needed, then choose **Product → Archive**.
+5. In the Organizer, choose **Distribute App → App Store Connect → Upload**.
+
+App Store notes:
+- Sandbox entitlements: camera (head tracking) and read-only access to photos the user picks or drops.
+  Each imported photo is copied into the app's container until processing finishes, so imports survive a restart.
+- `Xcode/PrivacyInfo.xcprivacy` declares the UserDefaults and file-timestamp API reasons. The app collects no data.
+- `ITSAppUsesNonExemptEncryption` is `NO`, so there's no export-compliance question on upload.

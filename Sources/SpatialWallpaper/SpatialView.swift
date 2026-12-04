@@ -209,13 +209,36 @@ final class SpatialView: MTKView {
             colorTex = nil; depthTex = nil; backColorTex = nil; backDepthTex = nil
             return
         }
-        let options: [MTKTextureLoader.Option: Any] = [.SRGB: false, .origin: MTKTextureLoader.Origin.topLeft,
-                                                        .textureStorageMode: MTLStorageMode.private.rawValue]
-        colorTex = try? loader.newTexture(cgImage: layers.original, options: options)
-        depthTex = try? loader.newTexture(cgImage: layers.depth, options: options)
-        backColorTex = try? loader.newTexture(cgImage: layers.backColor, options: options)
-        backDepthTex = try? loader.newTexture(cgImage: layers.backDepth, options: options)
+        colorTex = Self.texture(from: layers.original, gray: false)
+        depthTex = Self.texture(from: layers.depth, gray: true)
+        backColorTex = Self.texture(from: layers.backColor, gray: false)
+        backDepthTex = Self.texture(from: layers.backDepth, gray: true)
+        if colorTex == nil || depthTex == nil {
+            NSLog("VANTA Spatial: could not upload textures for %dx%d photo", layers.original.width, layers.original.height)
+        }
         dirty = true
+    }
+
+    /// Uploads a CGImage by drawing it into 8-bit pixels and copying them straight into a texture.
+    /// MTKTextureLoader fails on very large photos (about 6000 px and up), which left the wallpaper black.
+    static func texture(from image: CGImage, gray: Bool) -> MTLTexture? {
+        let w = image.width, h = image.height
+        let maxSide = sharedDevice.supportsFamily(.apple3) ? 16384 : 8192
+        guard w > 0, h > 0, w <= maxSide, h <= maxSide else { return nil }
+        let bpp = gray ? 1 : 4
+        let space = gray ? CGColorSpaceCreateDeviceGray() : (CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB())
+        let info = gray ? CGImageAlphaInfo.none.rawValue : CGImageAlphaInfo.noneSkipLast.rawValue
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * bpp,
+                                  space: space, bitmapInfo: info), let data = ctx.data else { return nil }
+        ctx.interpolationQuality = .none
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: gray ? .r8Unorm : .rgba8Unorm,
+                                                            width: w, height: h, mipmapped: false)
+        desc.usage = .shaderRead
+        desc.storageMode = .shared
+        guard let tex = sharedDevice.makeTexture(descriptor: desc) else { return nil }
+        tex.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: data, bytesPerRow: w * bpp)
+        return tex
     }
 
     override func viewDidMoveToWindow() {

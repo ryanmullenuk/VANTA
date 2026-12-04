@@ -21,7 +21,7 @@ enum Page: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .home: return "Spatial Wallpaper"
+        case .home: return "VANTA Spatial"
         case .library: return "Library"
         case .displays: return "Displays & Rotation"
         case .motion: return "Motion"
@@ -46,7 +46,9 @@ enum Page: String, CaseIterable, Identifiable {
 
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
     @State private var page: Page = .home
+    @State private var showSplash = false
     @State private var isDropTargeted = false
 
     var body: some View {
@@ -82,8 +84,23 @@ struct ContentView: View {
             model.addPhotos(urls)
             return !urls.isEmpty
         } isTargeted: { isDropTargeted = $0 }
+        .overlay {
+            if showSplash {
+                SplashView {
+                    withAnimation(.easeInOut(duration: 0.7)) { showSplash = false }
+                }
+                .transition(.opacity)
+            }
+        }
         .environment(\.colorScheme, .dark)
-        .onAppear { model.previewVisible = true }
+        .onAppear {
+            model.previewVisible = true
+            model.openMainWindow = { [openWindow] in openWindow(id: "main") }
+            if model.settings.showIntro && !model.introPlayed && SplashView.videoURL != nil {
+                model.introPlayed = true
+                showSplash = true
+            }
+        }
         .onDisappear { model.previewVisible = false }
     }
 }
@@ -96,12 +113,10 @@ struct Sidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Spatial Wallpaper")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.secondary)
-                .padding(.leading, 78)
-                .frame(height: 28)
-                .padding(.bottom, 14)
+            VantaLogo(height: 21)
+                .padding(.leading, 12)
+                .padding(.top, 40)
+                .padding(.bottom, 20)
 
             row(.home)
             header("Photos")
@@ -593,16 +608,34 @@ struct GeneralPage: View {
     var body: some View {
         SettingsPage(title: "General", subtitle: "Startup and details.") {
             SoftCard {
-                SoftRow(title: "Launch at login", detail: "Start Spatial Wallpaper when you log in.",
-                        showDivider: model.selectedLayers != nil) {
+                SoftRow(title: "Launch at login", detail: "Start VANTA Spatial when you log in.") {
                     Toggle("", isOn: Binding(get: { model.launchAtLogin }, set: { model.launchAtLogin = $0 }))
                         .toggleStyle(.switch).labelsHidden()
+                }
+                SoftRow(title: "Play intro", detail: "Show the VANTA Spatial animation when the window first opens.",
+                        showDivider: model.selectedLayers != nil) {
+                    Toggle("", isOn: $model.settings.showIntro).toggleStyle(.switch).labelsHidden()
                 }
                 if let layers = model.selectedLayers {
                     SoftRow(title: "Depth source", detail: "For the selected photo.", showDivider: false) {
                         Text(layers.depthSource.label).foregroundStyle(Theme.secondary)
                     }
                 }
+            }
+            SoftCard {
+                SoftRow(title: "Show in Dock", detail: "Turn off to run quietly without a Dock icon.") {
+                    Toggle("", isOn: $model.settings.showDockIcon).toggleStyle(.switch).labelsHidden()
+                }
+                SoftRow(title: "Show in menu bar", detail: "Quick controls for turning the wallpaper on and off, and changing photo.",
+                        showDivider: false) {
+                    Toggle("", isOn: $model.settings.showMenuBarIcon).toggleStyle(.switch).labelsHidden()
+                }
+            }
+            if !model.settings.showDockIcon && !model.settings.showMenuBarIcon {
+                Label("With both icons off, open VANTA Spatial from Applications or Spotlight to get back to this window.",
+                      systemImage: "info.circle")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondary)
             }
             if let error = model.errorMessage {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
@@ -612,7 +645,7 @@ struct GeneralPage: View {
             HStack(spacing: 14) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 52, height: 52)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Spatial Wallpaper").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
+                    VantaLogo(height: 16).padding(.bottom, 3)
                     Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
                         .font(.system(size: 12)).foregroundStyle(Theme.secondary)
                 }
@@ -629,7 +662,7 @@ struct MenuContent: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button(model.isActive ? "Turn Off Spatial Wallpaper" : "Turn On Spatial Wallpaper") {
+        Button(model.isActive ? "Turn Off VANTA Spatial" : "Turn On VANTA Spatial") {
             model.setActive(!model.isActive)
         }
         .disabled(model.library.readyItems.isEmpty)
@@ -637,7 +670,7 @@ struct MenuContent: View {
             .disabled(model.library.readyItems.count < 2)
         Toggle("Clock", isOn: $model.settings.showClock)
         Divider()
-        Button("Open Spatial Wallpaper…") {
+        Button("Open VANTA Spatial…") {
             openWindow(id: "main")
             NSApp.activate(ignoringOtherApps: true)
         }

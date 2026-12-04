@@ -2,8 +2,19 @@ import AppKit
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        MainActor.assumeIsolated { AppModel.shared.applyDockIcon() }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated { AppModel.shared.restore() }
+    }
+
+    // Opening the app again (from Applications, Spotlight or the Dock) shows the settings window,
+    // which is the way back in when both icons are hidden.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { MainActor.assumeIsolated { AppModel.shared.showMainWindow() } }
+        return true
     }
 
     // Photos dropped on the Dock icon or opened with the app.
@@ -51,8 +62,15 @@ struct SpatialWallpaperApp: App {
         }
     }
 
+    /// MenuBarExtra writes its isInserted value back on every update. Only pass real changes through,
+    /// otherwise each write republishes the settings and SwiftUI redraws forever.
+    private var menuBarBinding: Binding<Bool> {
+        Binding(get: { model.settings.showMenuBarIcon },
+                set: { if model.settings.showMenuBarIcon != $0 { model.settings.showMenuBarIcon = $0 } })
+    }
+
     var body: some Scene {
-        Window("Spatial Wallpaper", id: "main") {
+        Window("VANTA Spatial", id: "main") {
             ContentView()
                 .environmentObject(model)
                 .frame(minWidth: 980, minHeight: 680)
@@ -60,7 +78,7 @@ struct SpatialWallpaperApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1140, height: 760)
 
-        MenuBarExtra("Spatial Wallpaper", systemImage: "square.3.layers.3d") {
+        MenuBarExtra("VANTA Spatial", systemImage: "square.3.layers.3d", isInserted: menuBarBinding) {
             MenuContent().environmentObject(model)
         }
     }

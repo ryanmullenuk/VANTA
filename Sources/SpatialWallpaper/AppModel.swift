@@ -57,6 +57,9 @@ struct WallpaperSettings: Codable, Equatable {
     var pauseOnBattery: Bool = false
     var pauseInLowPower: Bool = true
     var frameRate: Int = 60
+    var showIntro = true
+    var showDockIcon = true
+    var showMenuBarIcon = true
 
     /// Decodes saved settings, filling anything missing (from older versions) with defaults.
     static func load(_ data: Data?) -> WallpaperSettings {
@@ -85,6 +88,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var assignments: [String: UUID] = [:]
     @Published private(set) var isActive = false
     @Published var errorMessage: String?
+    /// The intro animation plays once per launch.
+    var introPlayed = false
     @Published var previewVisible = false { didSet { updateHeadTracking() } }
     @Published var settings: WallpaperSettings {
         didSet {
@@ -93,6 +98,7 @@ final class AppModel: ObservableObject {
             NotificationCenter.default.post(name: .spatialSettingsChanged, object: nil)
             if settings.displayMode != oldValue.displayMode { refreshWallpaper() }
             if settings.rotation != oldValue.rotation { defaults.set(Date(), forKey: Keys.lastRotation) }
+            if settings.showDockIcon != oldValue.showDockIcon { applyDockIcon() }
             updateHeadTracking()
         }
     }
@@ -137,6 +143,28 @@ final class AppModel: ObservableObject {
     var selectedLayers: SpatialLayers? { selectedID.flatMap { library.layers(for: $0) } }
 
     // MARK: - Lifecycle
+
+    /// Shows or hides the Dock icon. Hiding it makes VANTA Spatial an "accessory" app: no Dock icon,
+    /// no app menu, but windows and the wallpaper keep working.
+    func applyDockIcon() {
+        let policy: NSApplication.ActivationPolicy = settings.showDockIcon ? .regular : .accessory
+        guard NSApp.activationPolicy() != policy else { return }
+        NSApp.setActivationPolicy(policy)
+        // Changing policy deactivates the app; bring the settings window back to the front.
+        DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true) }
+    }
+
+    /// Set by the UI so the app can reopen its window when there is no Dock or menu bar icon.
+    var openMainWindow: (() -> Void)?
+
+    func showMainWindow() {
+        if let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true || $0.title == "VANTA Spatial" }) {
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            openMainWindow?()
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
 
     func restore() {
         migrateSinglePhoto()

@@ -29,29 +29,84 @@ struct SoftBackground: View {
                            startRadius: 0, endRadius: 520)
             RadialGradient(colors: [Theme.glow.opacity(0.14), .clear], center: UnitPoint(x: 0.25, y: 0.95),
                            startRadius: 0, endRadius: 480)
-            Sparkles().opacity(0.55)
+            Sparkles()
         }
         .ignoresSafeArea()
     }
 }
 
-/// A static field of tiny dots, seeded so it never jumps between redraws.
+/// Slowly floating particles: tiny twinkling specks plus a few soft glowing orbs that drift upward.
+/// Positions are worked out from the clock, so there is no per-frame state. Runs at 30 fps,
+/// stops while the window is hidden or the app is saving power, and stays still with Reduce Motion.
 struct Sparkles: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var activeState
+    @EnvironmentObject private var model: AppModel
+
+    private struct Particle {
+        var x, y, size, speed, sway, swayRate, phase, twinkle, alpha: CGFloat
+        var orb: Bool
+        var tint: Int
+    }
+
+    private static let particles: [Particle] = {
+        var seed: UInt64 = 0x5EED
+        func r() -> CGFloat {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return CGFloat(seed >> 33) / CGFloat(UInt32.max >> 1)
+        }
+        var list: [Particle] = []
+        for i in 0..<150 {
+            let orb = i < 14
+            list.append(Particle(
+                x: r(), y: r(),
+                size: orb ? 18 + r() * 46 : 0.5 + r() * 1.4,
+                speed: orb ? 0.004 + r() * 0.008 : 0.006 + r() * 0.02,
+                sway: orb ? 0.01 + r() * 0.02 : 0.003 + r() * 0.012,
+                swayRate: 0.05 + r() * 0.2,
+                phase: r() * .pi * 2,
+                twinkle: 0.4 + r() * 1.6,
+                alpha: orb ? 0.12 + r() * 0.14 : 0.25 + r() * 0.55,
+                orb: orb,
+                tint: Int(r() * 3)))
+        }
+        return list
+    }()
+
+    private static let start = Date()
+
     var body: some View {
-        Canvas { ctx, size in
-            var seed: UInt64 = 0x5EED
-            func next() -> CGFloat {
-                seed = seed &* 6364136223846793005 &+ 1442695040888963407
-                return CGFloat(seed >> 33) / CGFloat(UInt32.max >> 1)
-            }
-            for _ in 0..<140 {
-                let p = CGPoint(x: next() * size.width, y: next() * size.height)
-                let r = 0.4 + next() * 1.1
-                ctx.fill(Path(ellipseIn: CGRect(x: p.x, y: p.y, width: r * 2, height: r * 2)),
-                         with: .color(.white.opacity(0.15 + next() * 0.45)))
-            }
+        let paused = reduceMotion || model.animationPaused
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: paused)) { context in
+            let t = paused ? 0 : context.date.timeIntervalSince(Self.start)
+            Canvas { ctx, size in draw(in: &ctx, size: size, time: CGFloat(t)) }
         }
         .allowsHitTesting(false)
+    }
+
+    private func draw(in ctx: inout GraphicsContext, size: CGSize, time t: CGFloat) {
+        let tints = [Color.white, Theme.glow, Theme.pink]
+        for p in Self.particles {
+            // Drift upward and wrap; sway side to side.
+            var y = (p.y - t * p.speed).truncatingRemainder(dividingBy: 1)
+            if y < 0 { y += 1 }
+            let x = p.x + sin(t * p.swayRate + p.phase) * p.sway
+            // Fade in at the bottom and out at the top so wrapping never pops.
+            let edge = min(1, min(y, 1 - y) / 0.08)
+            let twinkle = p.orb ? 1 : 0.55 + 0.45 * sin(t * p.twinkle + p.phase)
+            let a = p.alpha * edge * twinkle
+            guard a > 0.01 else { continue }
+            let c = CGPoint(x: x * size.width, y: y * size.height)
+            let rect = CGRect(x: c.x - p.size, y: c.y - p.size, width: p.size * 2, height: p.size * 2)
+            let color = tints[p.orb ? p.tint : (p.tint == 0 ? 0 : (p.tint == 1 ? 1 : 0))]
+            if p.orb {
+                ctx.fill(Path(ellipseIn: rect), with: .radialGradient(
+                    Gradient(colors: [color.opacity(a), color.opacity(a * 0.4), .clear]),
+                    center: c, startRadius: 0, endRadius: p.size))
+            } else {
+                ctx.fill(Path(ellipseIn: rect), with: .color(color.opacity(a)))
+            }
+        }
     }
 }
 

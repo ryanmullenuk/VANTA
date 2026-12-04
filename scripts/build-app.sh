@@ -1,8 +1,8 @@
 #!/bin/zsh
-# Builds "Spatial Wallpaper.app" into ./build
+# Builds "VANTA Spatial.app" into ./build
 set -euo pipefail
 cd "$(dirname "$0")/.."
-APP="build/Spatial Wallpaper.app"
+APP="build/VANTA Spatial.app"
 swift build -c release
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/SpatialWallpaper "$APP/Contents/MacOS/SpatialWallpaper"
@@ -14,6 +14,9 @@ if [ ! -d "$MODEL.mlmodelc" ]; then
   xcrun coremlcompiler compile "$MODEL.mlpackage" Models/ >/dev/null
 fi
 cp -R "$MODEL.mlmodelc" "$APP/Contents/Resources/"
+
+# Splash animation
+cp Resources/Splash.mp4 "$APP/Contents/Resources/Splash.mp4"
 
 # Icon
 TMP=$(mktemp -d); swift scripts/make-icon.swift "$TMP/icon.png" Resources/AppIcon-source.png
@@ -29,8 +32,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>Spatial Wallpaper</string>
-  <key>CFBundleDisplayName</key><string>Spatial Wallpaper</string>
+  <key>CFBundleName</key><string>VANTA Spatial</string>
+  <key>CFBundleDisplayName</key><string>VANTA Spatial</string>
   <key>CFBundleIdentifier</key><string>app.spatialwallpaper.mac</string>
   <key>CFBundleExecutable</key><string>SpatialWallpaper</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
@@ -41,7 +44,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Image</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array><string>public.image</string></array></dict></array>
-  <key>NSCameraUsageDescription</key><string>Spatial Wallpaper uses the camera to follow your head so the 3D wallpaper shifts as you move. Video never leaves your Mac.</string>
+  <key>NSCameraUsageDescription</key><string>VANTA Spatial uses the camera to follow your head so the 3D wallpaper shifts as you move. Video never leaves your Mac.</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST
