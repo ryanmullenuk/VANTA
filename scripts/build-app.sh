@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 APP="build/VANTA Spatial.app"
-swift build -c release
+swift build -c release -Xswiftc -DDIRECT_BUILD   # direct builds skip App Store purchases
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/SpatialWallpaper "$APP/Contents/MacOS/SpatialWallpaper"
 

@@ -92,6 +92,7 @@ struct ContentView: View {
                 .transition(.opacity)
             }
         }
+        .sheet(isPresented: $model.showPaywall) { PaywallView().environmentObject(model) }
         .environment(\.colorScheme, .dark)
         .onAppear {
             model.previewVisible = true
@@ -129,6 +130,7 @@ struct Sidebar: View {
             row(.power)
             row(.general)
             Spacer()
+            TrialBadge()
             status
         }
         .padding(.horizontal, 10)

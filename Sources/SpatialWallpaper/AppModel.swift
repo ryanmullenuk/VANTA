@@ -87,6 +87,8 @@ final class AppModel: ObservableObject {
     /// Per-display photos (different-on-each-display mode), keyed by NSScreen.displayKey.
     @Published private(set) var assignments: [String: UUID] = [:]
     @Published private(set) var isActive = false
+    /// Shown when the wallpaper needs the trial or lifetime unlock.
+    @Published var showPaywall = false
     @Published var errorMessage: String?
     /// The intro animation plays once per launch.
     var introPlayed = false
@@ -167,6 +169,15 @@ final class AppModel: ObservableObject {
     }
 
     func restore() {
+        // Stop the wallpaper if the trial runs out or a purchase is refunded.
+        Store.shared.onAccessChange = { [weak self] in
+            guard let self else { return }
+            let store = Store.shared
+            if store.checked && !store.hasAccess && self.isActive {
+                self.setActive(false)
+                self.showPaywall = true
+            }
+        }
         migrateSinglePhoto()
         if let c = currentID, library.item(c) == nil { currentID = nil }
         if currentID == nil { currentID = library.readyItems.first?.id }
@@ -274,6 +285,11 @@ final class AppModel: ObservableObject {
 
     func setActive(_ on: Bool) {
         if on && library.readyItems.isEmpty { return }
+        let store = Store.shared
+        if on && store.checked && !store.hasAccess {
+            showPaywall = true
+            return
+        }
         isActive = on
         defaults.set(on, forKey: Keys.active)
         if on { refreshWallpaper() } else { WallpaperController.shared.hide() }

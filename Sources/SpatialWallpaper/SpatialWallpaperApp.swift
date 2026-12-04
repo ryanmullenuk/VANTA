@@ -7,8 +7,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        // Renders the paywall to a PNG (for App Review screenshots) and quits.
+        if let out = ProcessInfo.processInfo.environment["VANTA_RENDER_PAYWALL"] {
+            MainActor.assumeIsolated { Self.renderPaywall(to: URL(fileURLWithPath: out)) }
+            return
+        }
+        #endif
         MainActor.assumeIsolated { AppModel.shared.restore() }
     }
+
+    #if DEBUG
+    @MainActor private static func renderPaywall(to url: URL) {
+        let host = NSHostingView(rootView: PaywallView().environmentObject(AppModel.shared))
+        let size = host.fittingSize
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderFrontRegardless()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            Store.shared.message = nil
+            window.setContentSize(host.fittingSize)
+            host.layoutSubtreeIfNeeded()
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: url)
+            }
+            NSApp.terminate(nil)
+        }
+    }
+    #endif
 
     // Opening the app again (from Applications, Spotlight or the Dock) shows the settings window,
     // which is the way back in when both icons are hidden.
