@@ -13,11 +13,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { Self.renderPaywall(to: URL(fileURLWithPath: out)) }
             return
         }
+        if ProcessInfo.processInfo.environment["VANTA_STORAGE"] != nil {
+            MainActor.assumeIsolated { Self.prepareScreenshot() }
+        }
         #endif
         MainActor.assumeIsolated { AppModel.shared.restore() }
     }
 
     #if DEBUG
+    /// Screenshot mode: skip the intro, add VANTA_ADD photos (colon-separated) and size the window to 1280x800.
+    @MainActor private static func prepareScreenshot() {
+        let env = ProcessInfo.processInfo.environment
+        let model = AppModel.shared
+        model.introPlayed = true
+        if let add = env["VANTA_ADD"], model.library.items.isEmpty {
+            model.addPhotos(add.split(separator: ":").map { URL(fileURLWithPath: String($0)) })
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            for w in NSApp.windows where w.identifier?.rawValue.hasPrefix("main") == true {
+                w.setFrame(NSRect(x: 40, y: 40, width: 1280, height: 800), display: true)
+                w.center()
+            }
+        }
+    }
+
     @MainActor private static func renderPaywall(to url: URL) {
         let host = NSHostingView(rootView: PaywallView().environmentObject(AppModel.shared))
         let size = host.fittingSize

@@ -114,7 +114,7 @@ final class AppModel: ObservableObject {
         static let migrated = "migratedToLibrary"
     }
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private let storage: URL
     private var cancellables = Set<AnyCancellable>()
     private var rotationTimer: Timer?
@@ -122,7 +122,17 @@ final class AppModel: ObservableObject {
 
     private init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        storage = base.appendingPathComponent("Spatial Wallpaper", isDirectory: true)
+        var storage = base.appendingPathComponent("Spatial Wallpaper", isDirectory: true)
+        var defaults = UserDefaults.standard
+        #if DEBUG
+        // Screenshot mode: a separate library and settings, so real photos never appear.
+        if let path = ProcessInfo.processInfo.environment["VANTA_STORAGE"] {
+            storage = URL(fileURLWithPath: path, isDirectory: true)
+            defaults = UserDefaults(suiteName: "com.vanta.spatial.screenshots") ?? .standard
+        }
+        #endif
+        self.storage = storage
+        self.defaults = defaults
         try? FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
         library = PhotoLibrary(root: storage.appendingPathComponent("Library", isDirectory: true))
         settings = WallpaperSettings.load(defaults.data(forKey: Keys.settings))

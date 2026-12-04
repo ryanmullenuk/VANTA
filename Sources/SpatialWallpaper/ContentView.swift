@@ -45,9 +45,14 @@ enum Page: String, CaseIterable, Identifiable {
 }
 
 struct ContentView: View {
+    #if DEBUG
+    static var startPage: Page { Page(rawValue: ProcessInfo.processInfo.environment["VANTA_PAGE"] ?? "") ?? .home }
+    #else
+    static let startPage: Page = .home
+    #endif
     @EnvironmentObject var model: AppModel
     @Environment(\.openWindow) private var openWindow
-    @State private var page: Page = .home
+    @State private var page: Page = ContentView.startPage
     @State private var showSplash = false
     @State private var isDropTargeted = false
 
