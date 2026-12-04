@@ -1,0 +1,340 @@
+import AppKit
+import Combine
+import ServiceManagement
+import UniformTypeIdentifiers
+
+enum MotionSource: String, Codable, CaseIterable, Identifiable {
+    case pointer, head, drift
+    var id: Self { self }
+    var label: String {
+        switch self {
+        case .pointer: return "Pointer"
+        case .head: return "Head (camera)"
+        case .drift: return "Gentle drift"
+        }
+    }
+}
+
+enum RotationInterval: Int, Codable, CaseIterable, Identifiable {
+    case never = 0, quarterHour = 15, hourly = 60, daily = 1440, login = -1
+    var id: Self { self }
+    var label: String {
+        switch self {
+        case .never: return "Never"
+        case .quarterHour: return "Every 15 minutes"
+        case .hourly: return "Every hour"
+        case .daily: return "Every day"
+        case .login: return "At login"
+        }
+    }
+}
+
+enum DisplayMode: String, Codable, CaseIterable, Identifiable {
+    case same, different
+    var id: Self { self }
+}
+
+struct WallpaperSettings: Codable, Equatable {
+    // Motion
+    var motionSource: MotionSource = .pointer
+    var intensity: Double = 0.6
+    /// Depth that stays still while everything else moves (0 = far, 1 = near).
+    var focus: Double = 0.5
+    var zoomTilt: Bool = true
+    var breathing: Bool = false
+    var idleMotion: Bool = true
+    // Clock
+    var showClock: Bool = true
+    var clockScale: Double = 1.0
+    var clockPosition: Double = 0.0
+    /// Nudges the automatic clock depth nearer (+) or farther (-).
+    var clockDepthBias: Double = 0
+    // Library
+    var rotation: RotationInterval = .never
+    var shuffle: Bool = false
+    var displayMode: DisplayMode = .same
+    // Power
+    var pauseOnBattery: Bool = false
+    var pauseInLowPower: Bool = true
+    var frameRate: Int = 60
+
+    /// Decodes saved settings, filling anything missing (from older versions) with defaults.
+    static func load(_ data: Data?) -> WallpaperSettings {
+        guard let data,
+              let defaults = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(WallpaperSettings())) as? [String: Any],
+              let saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let merged = try? JSONSerialization.data(withJSONObject: defaults.merging(saved) { $1 }),
+              let settings = try? JSONDecoder().decode(WallpaperSettings.self, from: merged)
+        else { return WallpaperSettings() }
+        return settings
+    }
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    static let shared = AppModel()
+
+    let library: PhotoLibrary
+    let power = PowerMonitor()
+
+    /// The photo shown in the preview.
+    @Published var selectedID: UUID?
+    /// The wallpaper photo (same-on-all-displays mode, and the base for rotation).
+    @Published private(set) var currentID: UUID?
+    /// Per-display photos (different-on-each-display mode), keyed by NSScreen.displayKey.
+    @Published private(set) var assignments: [String: UUID] = [:]
+    @Published private(set) var isActive = false
+    @Published var errorMessage: String?
+    @Published var previewVisible = false { didSet { updateHeadTracking() } }
+    @Published var settings: WallpaperSettings {
+        didSet {
+            guard settings != oldValue else { return }
+            if let data = try? JSONEncoder().encode(settings) { defaults.set(data, forKey: Keys.settings) }
+            NotificationCenter.default.post(name: .spatialSettingsChanged, object: nil)
+            if settings.displayMode != oldValue.displayMode { refreshWallpaper() }
+            if settings.rotation != oldValue.rotation { defaults.set(Date(), forKey: Keys.lastRotation) }
+            updateHeadTracking()
+        }
+    }
+
+    private enum Keys {
+        static let settings = "settings"
+        static let active = "active"
+        static let current = "currentID"
+        static let assignments = "assignments"
+        static let lastRotation = "lastRotation"
+        static let migrated = "migratedToLibrary"
+    }
+
+    private let defaults = UserDefaults.standard
+    private let storage: URL
+    private var cancellables = Set<AnyCancellable>()
+    private var rotationTimer: Timer?
+    private var headTrackingOn = false
+
+    private init() {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        storage = base.appendingPathComponent("Spatial Wallpaper", isDirectory: true)
+        try? FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+        library = PhotoLibrary(root: storage.appendingPathComponent("Library", isDirectory: true))
+        settings = WallpaperSettings.load(defaults.data(forKey: Keys.settings))
+        currentID = defaults.string(forKey: Keys.current).flatMap(UUID.init(uuidString:))
+        if let data = defaults.data(forKey: Keys.assignments),
+           let saved = try? JSONDecoder().decode([String: UUID].self, from: data) {
+            assignments = saved
+        }
+
+        library.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        power.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        library.onItemReady = { [weak self] id in self?.itemReady(id) }
+        power.onChange = { [weak self] in self?.powerChanged() }
+    }
+
+    var animationPaused: Bool {
+        (settings.pauseOnBattery && power.onBattery) || (settings.pauseInLowPower && power.lowPower)
+    }
+
+    var selectedLayers: SpatialLayers? { selectedID.flatMap { library.layers(for: $0) } }
+
+    // MARK: - Lifecycle
+
+    func restore() {
+        migrateSinglePhoto()
+        if let c = currentID, library.item(c) == nil { currentID = nil }
+        if currentID == nil { currentID = library.readyItems.first?.id }
+        selectedID = currentID ?? library.items.first?.id
+        if defaults.bool(forKey: Keys.active) {
+            if settings.rotation == .login { advance() }
+            setActive(true)
+        }
+        startRotationTimer()
+        updateHeadTracking()
+    }
+
+    /// Version 1 kept a single photo in the app's folder; bring it into the library.
+    private func migrateSinglePhoto() {
+        guard !defaults.bool(forKey: Keys.migrated) else { return }
+        defaults.set(true, forKey: Keys.migrated)
+        let old = storage.appendingPathComponent("original.jpg")
+        if library.items.isEmpty, FileManager.default.fileExists(atPath: old.path) {
+            selectedID = library.add([old]).first
+        }
+    }
+
+    // MARK: - Library
+
+    func addPhotos(_ urls: [URL]) {
+        let ids = library.add(urls)
+        guard let first = ids.first else {
+            errorMessage = "No images were found there."
+            return
+        }
+        errorMessage = nil
+        selectedID = first
+    }
+
+    func choosePhotos() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = true
+        panel.message = "Choose photos. People, pets and scenes with clear depth work best."
+        if panel.runModal() == .OK { addPhotos(panel.urls) }
+    }
+
+    func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.message = "Choose a folder. Every photo in it will be added."
+        if panel.runModal() == .OK { addPhotos(panel.urls) }
+    }
+
+    func select(_ id: UUID) {
+        selectedID = id
+        if settings.displayMode == .same, library.isReady(id) { setCurrent(id) }
+    }
+
+    func remove(_ id: UUID) {
+        library.remove(id)
+        if currentID == id { setCurrent(library.readyItems.first?.id) }
+        if selectedID == id { selectedID = currentID ?? library.items.first?.id }
+        assignments = assignments.filter { $0.value != id }
+        saveAssignments()
+        if library.readyItems.isEmpty { setActive(false) } else { refreshWallpaper() }
+    }
+
+    private func itemReady(_ id: UUID) {
+        let currentMissing = currentID.map { !library.isReady($0) } ?? true
+        if currentMissing || (settings.displayMode == .same && selectedID == id) {
+            setCurrent(id)
+        } else {
+            refreshWallpaper()
+        }
+    }
+
+    private func setCurrent(_ id: UUID?) {
+        currentID = id
+        defaults.set(id?.uuidString, forKey: Keys.current)
+        refreshWallpaper()
+    }
+
+    // MARK: - Displays
+
+    func itemID(for screen: NSScreen) -> UUID? {
+        let ready = library.readyItems.map(\.id)
+        guard !ready.isEmpty else { return nil }
+        let base = currentID.flatMap { ready.contains($0) ? $0 : nil } ?? ready[0]
+        guard settings.displayMode == .different else { return base }
+        if let assigned = assignments[screen.displayKey], ready.contains(assigned) { return assigned }
+        // Default: consecutive photos across displays.
+        let index = NSScreen.screens.firstIndex(of: screen) ?? 0
+        let start = ready.firstIndex(of: base) ?? 0
+        return ready[(start + index) % ready.count]
+    }
+
+    func assign(_ id: UUID, to screen: NSScreen) {
+        assignments[screen.displayKey] = id
+        saveAssignments()
+        refreshWallpaper()
+    }
+
+    private func saveAssignments() {
+        defaults.set(try? JSONEncoder().encode(assignments), forKey: Keys.assignments)
+    }
+
+    // MARK: - Wallpaper
+
+    func setActive(_ on: Bool) {
+        if on && library.readyItems.isEmpty { return }
+        isActive = on
+        defaults.set(on, forKey: Keys.active)
+        if on { refreshWallpaper() } else { WallpaperController.shared.hide() }
+        updateHeadTracking()
+    }
+
+    func refreshWallpaper() {
+        guard isActive else { return }
+        WallpaperController.shared.update { [weak self] screen in
+            guard let self, let id = self.itemID(for: screen), let layers = self.library.layers(for: id) else { return nil }
+            return (id, layers)
+        }
+        // Match the system wallpaper so login, Mission Control and app-off states look the same.
+        for screen in NSScreen.screens {
+            if let id = itemID(for: screen) {
+                try? NSWorkspace.shared.setDesktopImageURL(library.originalURL(id), for: screen, options: [:])
+            }
+        }
+    }
+
+    // MARK: - Rotation
+
+    func advance() {
+        let ready = library.readyItems.map(\.id)
+        guard ready.count > 1 else { return }
+        func next(after id: UUID?) -> UUID {
+            if settings.shuffle { return ready.filter { $0 != id }.randomElement() ?? ready[0] }
+            let i = id.flatMap { ready.firstIndex(of: $0) } ?? -1
+            return ready[(i + 1) % ready.count]
+        }
+        if settings.displayMode == .different {
+            for screen in NSScreen.screens { assignments[screen.displayKey] = next(after: itemID(for: screen)) }
+            saveAssignments()
+        }
+        currentID = next(after: currentID)
+        defaults.set(currentID?.uuidString, forKey: Keys.current)
+        if settings.displayMode == .same { selectedID = currentID }
+        defaults.set(Date(), forKey: Keys.lastRotation)
+        refreshWallpaper()
+    }
+
+    private func startRotationTimer() {
+        rotationTimer?.invalidate()
+        rotationTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkRotation() }
+        }
+    }
+
+    private func checkRotation() {
+        guard isActive, settings.rotation.rawValue > 0 else { return }
+        let last = defaults.object(forKey: Keys.lastRotation) as? Date ?? .distantPast
+        if Date().timeIntervalSince(last) >= Double(settings.rotation.rawValue) * 60 { advance() }
+    }
+
+    // MARK: - Motion & power
+
+    private func powerChanged() {
+        NotificationCenter.default.post(name: .spatialSettingsChanged, object: nil)
+        updateHeadTracking()
+    }
+
+    private func updateHeadTracking() {
+        let want = settings.motionSource == .head && !animationPaused && (isActive || previewVisible)
+        guard want != headTrackingOn else { return }
+        headTrackingOn = want
+        if want {
+            HeadTracker.shared.start { [weak self] error in
+                guard let error else { return }
+                Task { @MainActor in
+                    self?.errorMessage = error
+                    self?.headTrackingOn = false
+                }
+            }
+        } else {
+            HeadTracker.shared.stop()
+        }
+    }
+
+    // MARK: - Login item
+
+    var launchAtLogin: Bool {
+        get { SMAppService.mainApp.status == .enabled }
+        set {
+            do {
+                if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            } catch {
+                errorMessage = "Couldn't change Launch at Login: \(error.localizedDescription)"
+            }
+            objectWillChange.send()
+        }
+    }
+}

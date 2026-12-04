@@ -1,0 +1,10 @@
+# Build output
+.build/
+build/
+*.xcodeproj/xcuserdata/
+.swiftpm/
+
+# Core ML model (~95 MB) - download with scripts/fetch-model.sh
+Models/
+
+.DS_Store
