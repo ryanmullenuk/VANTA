@@ -1,4 +1,4 @@
-# Spatial Wallpaper
+# VANTA Spatial
 
 A macOS app that turns any photo into a live, depth-layered desktop wallpaper.
 
