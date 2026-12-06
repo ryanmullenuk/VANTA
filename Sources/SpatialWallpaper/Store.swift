@@ -75,7 +75,11 @@ final class Store: ObservableObject {
         return days == 1 ? "1 day left" : "\(days) days left"
     }
 
-    var lifetimePrice: String { products[Self.lifetimeID]?.displayPrice ?? "£2.99" }
+    /// The App Store price in the customer's currency, or nil until it has loaded.
+    var lifetimePrice: String? { products[Self.lifetimeID]?.displayPrice }
+
+    /// App Store page for redeeming an offer code (used where the in-app sheet isn't available).
+    static let redeemURL = URL(string: "https://apps.apple.com/redeem?ctx=offercodes&id=6842972716")!
 
     // MARK: - Actions
 

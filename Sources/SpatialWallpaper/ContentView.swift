@@ -98,12 +98,19 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $model.showPaywall) { PaywallView().environmentObject(model) }
+        .alert("Keep your spatial desktop after a restart?", isPresented: $model.showLoginPrompt) {
+            Button("Open at Login") { model.launchAtLogin = true }
+            Button("Not Now", role: .cancel) {}
+        } message: {
+            Text("VANTA Spatial can open automatically when you log in, so your wallpaper is always there. You can change this any time in General.")
+        }
         .environment(\.colorScheme, .dark)
         .onAppear {
             model.previewVisible = true
             model.openMainWindow = { [openWindow] in openWindow(id: "main") }
-            if model.settings.showIntro && !model.introPlayed && SplashView.videoURL != nil {
+            if (model.settings.showIntro || model.isFirstLaunch) && !model.introPlayed && SplashView.videoURL != nil {
                 model.introPlayed = true
+                model.markIntroSeen()
                 showSplash = true
             }
         }
@@ -214,6 +221,21 @@ struct HomePage: View {
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.secondary)
                     .multilineTextAlignment(.center)
+                if model.library.items.isEmpty { howItWorks.padding(.top, 14) }
+                if !model.library.readyItems.isEmpty && model.settings.motionSource != .head {
+                    Button { model.settings.motionSource = .head } label: {
+                        Label("Try head tracking", systemImage: "person.fill.viewfinder")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(Capsule().fill(Theme.glow.opacity(0.22)))
+                            .overlay(Capsule().strokeBorder(Theme.glow.opacity(0.45)))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Use your camera to follow your head, so the scene moves as you lean and look around.")
+                    .padding(.top, 8)
+                }
                 if let error = model.errorMessage {
                     Label(error, systemImage: "exclamationmark.triangle.fill")
                         .font(.system(size: 12))
@@ -257,6 +279,28 @@ struct HomePage: View {
         }
     }
 
+    /// Three quick steps shown before the first photo is added.
+    private var howItWorks: some View {
+        HStack(spacing: 22) {
+            step(1, "photo.badge.plus", "Add a photo")
+            step(2, "square.3.layers.3d", "We find the depth")
+            step(3, "play.circle", "Press Start")
+        }
+    }
+
+    private func step(_ n: Int, _ symbol: String, _ text: String) -> some View {
+        HStack(spacing: 8) {
+            Text("\(n)")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Theme.text)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(Theme.glow.opacity(0.35)))
+            Image(systemName: symbol).foregroundStyle(Theme.glow)
+            Text(text).foregroundStyle(Theme.secondary)
+        }
+        .font(.system(size: 12, weight: .medium))
+    }
+
     private var title: String {
         if model.library.items.isEmpty { return "Let's get started!" }
         if selectedPending { return "Measuring depth…" }
@@ -268,8 +312,10 @@ struct HomePage: View {
         if model.library.items.isEmpty { return "Drop a photo here, or add some to bring them to life in 3D." }
         if selectedPending { return "Working out how far away every part of the photo is." }
         if model.isActive {
-            return model.animationPaused ? "Motion is paused to save power." : "Move your pointer to look around the scene."
+            if model.animationPaused { return "Motion is paused to save power." }
+            return model.settings.motionSource == .head ? "Lean and move your head to look around the scene." : "Move your pointer to look around the scene."
         }
+        if model.settings.motionSource == .head { return "Move your head to look around the preview, then start it on your desktop." }
         return "Move your pointer over the preview, then start it on your desktop."
     }
 
@@ -619,7 +665,7 @@ struct GeneralPage: View {
                     Toggle("", isOn: Binding(get: { model.launchAtLogin }, set: { model.launchAtLogin = $0 }))
                         .toggleStyle(.switch).labelsHidden()
                 }
-                SoftRow(title: "Play intro", detail: "Show the VANTA Spatial animation when the window first opens.",
+                SoftRow(title: "Play intro every time", detail: "Show the VANTA Spatial animation whenever the window opens.",
                         showDivider: model.selectedLayers != nil) {
                     Toggle("", isOn: $model.settings.showIntro).toggleStyle(.switch).labelsHidden()
                 }

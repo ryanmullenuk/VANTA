@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 
 /// Trial / unlock sheet, in the app's soft style.
@@ -5,6 +6,13 @@ struct PaywallView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var store = Store.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var showRedeem = false
+
+    /// Offer codes: the in-app sheet on macOS 15+, the App Store's redeem page on macOS 14.
+    private func redeem() {
+        if #available(macOS 15.0, *) { showRedeem = true } else { openURL(Store.redeemURL) }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,9 +33,9 @@ struct PaywallView: View {
                 .padding(.horizontal, 30)
 
             VStack(alignment: .leading, spacing: 10) {
+                feature("person.fill.viewfinder", "Head tracking: lean and look around your photo")
                 feature("square.3.layers.3d", "Turn any photo into a live 3D wallpaper")
                 feature("display.2", "A different photo on every display, with rotation")
-                feature("move.3d", "Follows your pointer, your head, or drifts gently")
                 feature("lock.shield", "Photos are processed on your Mac and never uploaded")
             }
             .padding(.vertical, 22)
@@ -39,7 +47,7 @@ struct PaywallView: View {
                     Text("Start\nFree Trial").multilineTextAlignment(.center).lineLimit(2)
                 }
                 .buttonStyle(GlowButtonStyle(diameter: 112))
-                Button("Or unlock now for \(store.lifetimePrice)") { Task { await store.buyLifetime() } }
+                Button(store.lifetimePrice.map { "Or unlock now for \($0)" } ?? "Or unlock now") { Task { await store.buyLifetime() } }
                     .buttonStyle(.plain)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.glow)
@@ -48,7 +56,9 @@ struct PaywallView: View {
                 Button { Task { await store.buyLifetime() } } label: {
                     VStack(spacing: 2) {
                         Text("Unlock")
-                        Text(store.lifetimePrice).font(.system(size: 12, weight: .medium)).opacity(0.85)
+                        if let price = store.lifetimePrice {
+                            Text(price).font(.system(size: 12, weight: .medium)).opacity(0.85)
+                        }
                     }
                 }
                 .buttonStyle(GlowButtonStyle(diameter: 104))
@@ -75,6 +85,7 @@ struct PaywallView: View {
 
             HStack(spacing: 18) {
                 Button("Restore Purchases") { Task { await store.restore() } }
+                Button("Redeem Code") { redeem() }
                 Button("Not Now") { dismiss() }
             }
             .buttonStyle(.plain)
@@ -86,10 +97,11 @@ struct PaywallView: View {
         .frame(width: 460)
         .background(SoftBackground())
         .environment(\.colorScheme, .dark)
+        .redeemSheet(isPresented: $showRedeem)
         .onAppear { store.message = nil }
         .onChange(of: store.hasAccess) { _, has in
             if has && !model.isActive && !model.library.readyItems.isEmpty { model.setActive(true) }
-            if has { dismiss() }
+            if has { model.accessGranted(); dismiss() }
         }
     }
 
@@ -105,10 +117,12 @@ struct PaywallView: View {
     }
 
     private var terms: String {
+        let price = store.lifetimePrice.map { " for \($0)" } ?? ""
         if !store.trialUsed {
-            return "The 7-day trial is free and doesn't renew or charge you. When it ends, the wallpaper stops until you unlock lifetime access for \(store.lifetimePrice), a one-time purchase. No subscription."
+            return "The 7-day trial is free and doesn't renew or charge you. When it ends, the wallpaper stops until you unlock lifetime access\(price), a one-time purchase. No subscription."
         }
-        return "One-time purchase of \(store.lifetimePrice). No subscription. Works on all your Macs signed in with the same Apple ID."
+        let once = store.lifetimePrice.map { "One-time purchase of \($0)." } ?? "One-time purchase."
+        return "\(once) No subscription. Works on all your Macs signed in with the same Apple ID."
     }
 
     private func feature(_ symbol: String, _ text: String) -> some View {
@@ -144,6 +158,20 @@ struct TrialBadge: View {
             .buttonStyle(.plain)
             .padding(.leading, 6)
             .padding(.bottom, 10)
+        }
+    }
+}
+
+private extension View {
+    /// Apple's offer-code redemption sheet (macOS 15+). Redeemed codes arrive through Transaction.updates.
+    @ViewBuilder
+    func redeemSheet(isPresented: Binding<Bool>) -> some View {
+        if #available(macOS 15.0, *) {
+            offerCodeRedemption(isPresented: isPresented) { _ in
+                Task { await Store.shared.refresh() }
+            }
+        } else {
+            self
         }
     }
 }

@@ -9,7 +9,7 @@ enum MotionSource: String, Codable, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .pointer: return "Pointer"
-        case .head: return "Head (camera)"
+        case .head: return "Head tracking"
         case .drift: return "Gentle drift"
         }
     }
@@ -57,7 +57,8 @@ struct WallpaperSettings: Codable, Equatable {
     var pauseOnBattery: Bool = false
     var pauseInLowPower: Bool = true
     var frameRate: Int = 60
-    var showIntro = true
+    /// Play the intro every time the window opens (it always plays on the very first launch).
+    var showIntro = false
     var showDockIcon = true
     var showMenuBarIcon = true
 
@@ -92,6 +93,17 @@ final class AppModel: ObservableObject {
     @Published var errorMessage: String?
     /// The intro animation plays once per launch.
     var introPlayed = false
+    /// True until the intro has been seen once on this Mac.
+    var isFirstLaunch: Bool { !defaults.bool(forKey: "introSeen") }
+    func markIntroSeen() { defaults.set(true, forKey: "introSeen") }
+    /// Asks once, after the first unlock, whether to open at login (needs the user's consent).
+    @Published var showLoginPrompt = false
+    func accessGranted() {
+        guard !defaults.bool(forKey: "loginPromptShown"), !launchAtLogin else { return }
+        defaults.set(true, forKey: "loginPromptShown")
+        // Wait for the paywall sheet to finish closing before showing the alert.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.showLoginPrompt = true }
+    }
     @Published var previewVisible = false { didSet { updateHeadTracking() } }
     @Published var settings: WallpaperSettings {
         didSet {
