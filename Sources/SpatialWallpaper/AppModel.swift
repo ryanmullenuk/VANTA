@@ -59,6 +59,10 @@ struct WallpaperSettings: Codable, Equatable {
     var frameRate: Int = 60
     /// Play the intro every time the window opens (it always plays on the very first launch).
     var showIntro = false
+    // Wallpaper content: the built-in head-tracked scene is the default until a photo is chosen.
+    var wallpaperKind: WallpaperKind = .scene
+    var scenePalette: ScenePalette = .porcelain
+    var sceneEffect: SceneEffect = .still
     var showDockIcon = true
     var showMenuBarIcon = true
 
@@ -113,6 +117,7 @@ final class AppModel: ObservableObject {
             if settings.displayMode != oldValue.displayMode { refreshWallpaper() }
             if settings.rotation != oldValue.rotation { defaults.set(Date(), forKey: Keys.lastRotation) }
             if settings.showDockIcon != oldValue.showDockIcon { applyDockIcon() }
+            if settings.wallpaperKind != oldValue.wallpaperKind { refreshWallpaper() }
             updateHeadTracking()
         }
     }
@@ -172,11 +177,39 @@ final class AppModel: ObservableObject {
     /// no app menu, but windows and the wallpaper keep working.
     func applyDockIcon() {
         let policy: NSApplication.ActivationPolicy = settings.showDockIcon ? .regular : .accessory
+        #if DIRECT_BUILD
+        if !settings.showDockIcon { Self.unpinFromDock() }
+        #endif
         guard NSApp.activationPolicy() != policy else { return }
         NSApp.setActivationPolicy(policy)
         // Changing policy deactivates the app; bring the settings window back to the front.
         DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true) }
     }
+
+    #if DIRECT_BUILD
+    /// A pinned ("Keep in Dock") tile stays even when the app hides its icon, so take it out of the Dock too.
+    /// Only possible outside the App Store sandbox; App Store users unpin it from the Dock's own menu.
+    private static func unpinFromDock() {
+        let dock = "com.apple.dock" as CFString
+        guard let apps = CFPreferencesCopyAppValue("persistent-apps" as CFString, dock) as? [[String: Any]] else { return }
+        let path = Bundle.main.bundleURL.standardizedFileURL.path
+        let bundleID = Bundle.main.bundleIdentifier
+        let kept = apps.filter { tile in
+            let data = tile["tile-data"] as? [String: Any]
+            if let id = data?["bundle-identifier"] as? String, id == bundleID { return false }
+            if let url = (data?["file-data"] as? [String: Any])?["_CFURLString"] as? String,
+               let tileURL = URL(string: url), tileURL.standardizedFileURL.path == path { return false }
+            return true
+        }
+        guard kept.count != apps.count else { return }
+        CFPreferencesSetAppValue("persistent-apps" as CFString, kept as CFArray, dock)
+        CFPreferencesAppSynchronize(dock)
+        let killall = Process()
+        killall.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
+        killall.arguments = ["Dock"]
+        try? killall.run()
+    }
+    #endif
 
     /// Set by the UI so the app can reopen its window when there is no Dock or menu bar icon.
     var openMainWindow: (() -> Void)?
@@ -232,6 +265,7 @@ final class AppModel: ObservableObject {
         }
         errorMessage = nil
         selectedID = first
+        settings.wallpaperKind = .photo
     }
 
     func choosePhotos() {
@@ -250,7 +284,17 @@ final class AppModel: ObservableObject {
         if panel.runModal() == .OK { addPhotos(panel.urls) }
     }
 
+    var showsScene: Bool { settings.wallpaperKind == .scene || library.readyItems.isEmpty }
+
+    /// Uses the built-in scene in the given colours.
+    func selectScene(_ palette: ScenePalette? = nil) {
+        if let palette { settings.scenePalette = palette }
+        settings.wallpaperKind = .scene
+        refreshWallpaper()
+    }
+
     func select(_ id: UUID) {
+        settings.wallpaperKind = .photo
         selectedID = id
         if settings.displayMode == .same, library.isReady(id) { setCurrent(id) }
     }
@@ -261,7 +305,7 @@ final class AppModel: ObservableObject {
         if selectedID == id { selectedID = currentID ?? library.items.first?.id }
         assignments = assignments.filter { $0.value != id }
         saveAssignments()
-        if library.readyItems.isEmpty { setActive(false) } else { refreshWallpaper() }
+        refreshWallpaper()
     }
 
     private func itemReady(_ id: UUID) {
@@ -306,7 +350,6 @@ final class AppModel: ObservableObject {
     // MARK: - Wallpaper
 
     func setActive(_ on: Bool) {
-        if on && library.readyItems.isEmpty { return }
         let store = Store.shared
         if on && store.checked && !store.hasAccess {
             showPaywall = true
@@ -320,12 +363,16 @@ final class AppModel: ObservableObject {
 
     func refreshWallpaper() {
         guard isActive else { return }
+        if showsScene {
+            WallpaperController.shared.update { _ in (builtInSceneID, .scene) }
+            return
+        }
         WallpaperController.shared.update { [weak self] screen in
             guard let self, let id = self.itemID(for: screen), let layers = self.library.layers(for: id) else { return nil }
-            return (id, layers)
+            return (id, .photo(layers))
         }
         // Match the system wallpaper so login, Mission Control and app-off states look the same.
-        for screen in NSScreen.screens {
+        for screen in NSScreen.screens where !showsScene {
             if let id = itemID(for: screen) {
                 try? NSWorkspace.shared.setDesktopImageURL(library.originalURL(id), for: screen, options: [:])
             }
@@ -337,6 +384,7 @@ final class AppModel: ObservableObject {
     func advance() {
         let ready = library.readyItems.map(\.id)
         guard ready.count > 1 else { return }
+        settings.wallpaperKind = .photo
         func next(after id: UUID?) -> UUID {
             if settings.shuffle { return ready.filter { $0 != id }.randomElement() ?? ready[0] }
             let i = id.flatMap { ready.firstIndex(of: $0) } ?? -1
@@ -361,7 +409,7 @@ final class AppModel: ObservableObject {
     }
 
     private func checkRotation() {
-        guard isActive, settings.rotation.rawValue > 0 else { return }
+        guard isActive, settings.rotation.rawValue > 0, !showsScene else { return }
         let last = defaults.object(forKey: Keys.lastRotation) as? Date ?? .distantPast
         if Date().timeIntervalSince(last) >= Double(settings.rotation.rawValue) * 60 { advance() }
     }

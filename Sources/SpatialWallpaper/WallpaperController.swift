@@ -24,7 +24,9 @@ final class WallpaperWindow: NSWindow {
 final class WallpaperController {
     static let shared = WallpaperController()
 
-    typealias Provider = @MainActor (NSScreen) -> (UUID, SpatialLayers)?
+    /// What a display shows: a processed photo or the built-in scene.
+    enum Content { case photo(SpatialLayers), scene }
+    typealias Provider = @MainActor (NSScreen) -> (UUID, Content)?
 
     private struct Entry {
         let window: WallpaperWindow
@@ -59,14 +61,20 @@ final class WallpaperController {
         for screen in NSScreen.screens {
             let key = screen.displayKey
             seen.insert(key)
-            guard let (itemID, layers) = provider(screen) else { continue }
+            guard let (itemID, content) = provider(screen) else { continue }
             let old = entries[key]
             if let old, old.itemID == itemID, old.frame == screen.frame { continue }
 
             let window = WallpaperWindow(screen: screen)
-            let view = SpatialView(frame: CGRect(origin: .zero, size: screen.frame.size))
-            view.layers = layers
-            window.contentView = view
+            let frame = CGRect(origin: .zero, size: screen.frame.size)
+            switch content {
+            case .photo(let layers):
+                let view = SpatialView(frame: frame)
+                view.layers = layers
+                window.contentView = view
+            case .scene:
+                window.contentView = TunnelView(frame: frame)
+            }
 
             if let old, old.frame == screen.frame {
                 // New photo underneath, then fade the old one away.

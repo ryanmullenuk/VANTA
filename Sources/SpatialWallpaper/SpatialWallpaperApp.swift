@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let env = ProcessInfo.processInfo.environment
         let model = AppModel.shared
         model.introPlayed = true
+        if let scene = env["VANTA_SCENE"], let palette = ScenePalette(rawValue: scene) { model.selectScene(palette) }
         if let add = env["VANTA_ADD"], model.library.items.isEmpty {
             model.addPhotos(add.split(separator: ":").map { URL(fileURLWithPath: String($0)) })
         }

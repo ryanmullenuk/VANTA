@@ -221,8 +221,8 @@ struct HomePage: View {
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.secondary)
                     .multilineTextAlignment(.center)
-                if model.library.items.isEmpty { howItWorks.padding(.top, 14) }
-                if !model.library.readyItems.isEmpty && model.settings.motionSource != .head {
+                if model.library.items.isEmpty && !model.showsScene { howItWorks.padding(.top, 14) }
+                if (model.showsScene || !model.library.readyItems.isEmpty) && model.settings.motionSource != .head {
                     Button { model.settings.motionSource = .head } label: {
                         Label("Try head tracking", systemImage: "person.fill.viewfinder")
                             .font(.system(size: 12, weight: .semibold))
@@ -247,13 +247,21 @@ struct HomePage: View {
             Spacer(minLength: 20)
             mainButton
             Spacer(minLength: 16)
-            if model.library.items.count > 1 { miniStrip.padding(.bottom, 18) }
+            if model.showsScene { sceneStrip.padding(.bottom, 18) }
+            else if model.library.items.count > 1 { miniStrip.padding(.bottom, 18) }
         }
     }
 
     @ViewBuilder
     private var hero: some View {
-        if let layers = model.selectedLayers {
+        if model.showsScene {
+            TunnelPreview()
+                .aspectRatio(16 / 10, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.14)))
+                .shadow(color: Theme.glow.opacity(0.35), radius: 40, y: 10)
+                .shadow(color: .black.opacity(0.35), radius: 18, y: 12)
+        } else if let layers = model.selectedLayers {
             SpatialPreview(layers: layers)
                 .aspectRatio(16 / 10, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -302,6 +310,7 @@ struct HomePage: View {
     }
 
     private var title: String {
+        if model.showsScene { return model.isActive ? "Your desktop is spatial" : "Step inside" }
         if model.library.items.isEmpty { return "Let's get started!" }
         if selectedPending { return "Measuring depth…" }
         if model.isActive { return "Your desktop is spatial" }
@@ -309,6 +318,12 @@ struct HomePage: View {
     }
 
     private var subtitle: String {
+        if model.showsScene {
+            if model.isActive && model.animationPaused { return "Motion is paused to save power." }
+            return model.settings.motionSource == .head
+                ? "Lean and move your head to look into the scene, like a window into another room."
+                : "Made for head tracking: turn it on, then lean and look around."
+        }
         if model.library.items.isEmpty { return "Drop a photo here, or add some to bring them to life in 3D." }
         if selectedPending { return "Working out how far away every part of the photo is." }
         if model.isActive {
@@ -321,7 +336,10 @@ struct HomePage: View {
 
     @ViewBuilder
     private var mainButton: some View {
-        if model.library.items.isEmpty {
+        if model.showsScene {
+            Button(model.isActive ? "Stop" : "Start") { model.setActive(!model.isActive) }
+                .buttonStyle(GlowButtonStyle(active: model.isActive))
+        } else if model.library.items.isEmpty {
             Button("Add") { model.choosePhotos() }
                 .buttonStyle(GlowButtonStyle())
         } else {
@@ -330,6 +348,29 @@ struct HomePage: View {
                 .disabled(model.library.readyItems.isEmpty)
                 .opacity(model.library.readyItems.isEmpty ? 0.5 : 1)
         }
+    }
+
+    /// Quick colour picks for the built-in scene, plus a way to switch to your own photos.
+    private var sceneStrip: some View {
+        HStack(spacing: 10) {
+            ForEach(ScenePalette.allCases) { palette in
+                SceneThumbnail(palette: palette, selected: model.settings.scenePalette == palette)
+                    .frame(width: 64)
+                    .onTapGesture { model.selectScene(palette) }
+                    .help(palette.label)
+            }
+            if model.library.readyItems.isEmpty {
+                Button { model.choosePhotos() } label: { Label("Your photos", systemImage: "plus") }
+                    .buttonStyle(SoftButtonStyle())
+                    .padding(.leading, 6)
+            } else if let id = model.currentID ?? model.library.readyItems.first?.id {
+                Thumbnail(item: model.library.items.first { $0.id == id } ?? model.library.readyItems[0], width: 64, height: 40)
+                    .onTapGesture { model.select(id) }
+                    .help("Back to your photo")
+                    .padding(.leading, 6)
+            }
+        }
+        .frame(height: 48)
     }
 
     private var miniStrip: some View {
@@ -396,6 +437,39 @@ struct Thumbnail: View {
     }
 }
 
+/// Built-in head-tracked scenes: pick a colour and an effect.
+struct ScenesSection: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Scenes").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                    Text("Made for head tracking. Lean and look around, like a window into another room.")
+                        .font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                }
+                Spacer()
+                Picker("Effect", selection: Binding(get: { model.settings.sceneEffect },
+                                                   set: { model.settings.sceneEffect = $0; model.selectScene() })) {
+                    ForEach(SceneEffect.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 220)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 14)], spacing: 14) {
+                ForEach(ScenePalette.allCases) { palette in
+                    VStack(alignment: .leading, spacing: 6) {
+                        SceneThumbnail(palette: palette,
+                                       selected: model.showsScene && model.settings.scenePalette == palette)
+                        Text(palette.label).font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                    }
+                    .onTapGesture { model.selectScene(palette) }
+                }
+            }
+        }
+    }
+}
+
 struct LibraryPage: View {
     @EnvironmentObject var model: AppModel
 
@@ -410,6 +484,8 @@ struct LibraryPage: View {
                     Button { model.choosePhotos() } label: { Label("Add Photos", systemImage: "plus") }
                         .buttonStyle(SoftButtonStyle())
                 }
+                ScenesSection()
+                Text("Your photos").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
                 if model.library.items.isEmpty {
                     SoftCard {
                         VStack(spacing: 10) {
@@ -676,7 +752,7 @@ struct GeneralPage: View {
                 }
             }
             SoftCard {
-                SoftRow(title: "Show in Dock", detail: "Turn off to run quietly without a Dock icon.") {
+                SoftRow(title: "Show in Dock", detail: Store.shared.isDirectBuild ? "Turn off to run quietly without a Dock icon." : "Turn off to run quietly without a Dock icon. If you chose Keep in Dock, right-click the icon and untick Options > Keep in Dock.") {
                     Toggle("", isOn: $model.settings.showDockIcon).toggleStyle(.switch).labelsHidden()
                 }
                 SoftRow(title: "Show in menu bar", detail: "Quick controls for turning the wallpaper on and off, and changing photo.",

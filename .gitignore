@@ -10,3 +10,4 @@ Models/
 .DS_Store
 xcuserdata/
 .build-shots/
+.build-direct-check/
