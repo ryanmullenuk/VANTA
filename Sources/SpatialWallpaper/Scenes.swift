@@ -10,11 +10,12 @@ enum WallpaperKind: String, Codable { case scene, photo }
 
 /// The built-in scenes. Each is a 3D space behind the screen that you look into.
 enum SceneShape: String, Codable, CaseIterable, Identifiable, Sendable {
-    case tunnel, rings, grid, pins, space
+    case orbs, tunnel, rings, grid, pins, space
     var id: Self { self }
 
     var label: String {
         switch self {
+        case .orbs: return "Orbs"
         case .tunnel: return "Tunnel"
         case .rings: return "Rings"
         case .grid: return "Grid Room"
@@ -30,6 +31,7 @@ enum SceneShape: String, Codable, CaseIterable, Identifiable, Sendable {
         case .grid: return 2
         case .pins: return 3
         case .space: return 4
+        case .orbs: return 5
         }
     }
 }
@@ -444,6 +446,95 @@ static float3 space(float3 o, float3 d, float2 uv, constant U &u) {
     return col;
 }
 
+// Glossy spheres floating at different depths in a softly lit room. A couple sit just in front of the glass.
+constant float4 orbList[7] = {
+    float4(-0.95, -0.42, 1.70, 0.42), float4(0.95, -0.10, 2.40, 0.34), float4(0.05, 0.55, 3.10, 0.22),
+    float4(0.15, -0.72, 1.05, 0.20), float4(1.15, 0.58, 1.30, 0.17), float4(0.55, -0.58, -0.06, 0.13),
+    float4(-1.15, 0.55, 2.60, 0.26)
+};
+constant float3 orbTint[5] = {
+    float3(1.0, 0.70, 0.78), float3(0.76, 0.72, 1.0), float3(0.64, 0.84, 1.0), float3(1.0, 0.82, 0.62), float3(0.70, 0.95, 0.84)
+};
+constant float3 orbLight = float3(0.2236, 0.8944, -0.3873);   // normalize(0.25, 1, -0.45): above, right, in front
+
+static float4 orbAt(int i, constant U &u) {
+    float4 s = orbList[i];
+    s.x *= u.aspect / 1.6;
+    float k = float(i);
+    if (u.phase >= 0) {                     // Flow: a slow float
+        s.y += 0.07 * sin(u.time * 0.55 + k * 1.7);
+        s.x += 0.05 * sin(u.time * 0.37 + k * 2.3);
+    }
+    s.z += (u.stepDepth / 0.62 - 1) * 1.6;  // Breathe: drift towards and away from the glass
+    return s;
+}
+
+// Soft shadows and contact darkening from the spheres.
+static float orbShade(float3 p, float3 n, int skip, constant U &u) {
+    float vis = 1;
+    for (int i = 0; i < 7; i++) {
+        if (i == skip) continue;
+        float4 s = orbAt(i, u);
+        float3 c = s.xyz - p;
+        float dd = dot(c, c);
+        vis *= 1.0 - 0.8 * saturate(s.w * s.w / dd * saturate(dot(n, c * rsqrt(dd))));
+        float t = dot(c, orbLight);
+        if (t > 0) vis *= mix(0.6, 1.0, smoothstep(s.w * 0.4, s.w + t * 0.5, length(c - orbLight * t)));
+    }
+    return vis;
+}
+
+static Hit orbs(float3 o, float3 d, constant U &u) {
+    float D = 3.8;
+    float3 dn = normalize(d);
+    float tx = d.x != 0 ? (sign(d.x) * u.aspect - o.x) / d.x : 1e9;
+    float ty = d.y != 0 ? (sign(d.y) - o.y) / d.y : 1e9;
+    float tz = (D - o.z) / d.z;
+    float t = min(min(tx, ty), tz);
+    float3 p = o + d * t;
+    float3 n; float lit;
+    if (t == tz) { n = float3(0, 0, -1); lit = 0.86; }
+    else if (t == tx) { n = float3(-sign(d.x), 0, 0); lit = d.x > 0 ? 0.86 : 0.90; }
+    else { n = float3(0, -sign(d.y), 0); lit = d.y > 0 ? 0.80 : 0.98; }
+    float2 edge = float2(u.aspect - abs(p.x), 1 - abs(p.y));
+    float corner = t == tz ? min(edge.x, edge.y) : (t == tx ? min(edge.y, D - p.z) : min(edge.x, D - p.z));
+    Hit h;
+    h.color = u.surface * lit * mix(0.80, 1.0, smoothstep(0.0, 0.5, corner)) * orbShade(p, n, -1, u);
+    h.z = p.z;
+    h.glow = 0;
+
+    int hit = -1;
+    float best = t;
+    float a = dot(d, d);
+    for (int i = 0; i < 7; i++) {
+        float4 s = orbAt(i, u);
+        float3 oc = o - s.xyz;
+        float b = dot(oc, d), c = dot(oc, oc) - s.w * s.w;
+        float disc = b * b - a * c;
+        if (disc > 0) {
+            float ts = (-b - sqrt(disc)) / a;
+            if (ts > 0 && ts < best) { best = ts; hit = i; }
+        }
+    }
+    if (hit < 0) return h;
+
+    float4 s = orbAt(hit, u);
+    p = o + d * best;
+    n = normalize(p - s.xyz);
+    float lum = dot(u.surface, float3(0.3, 0.59, 0.11));
+    float3 tint = mix(u.surface, orbTint[hit % 5] * clamp(lum * 1.1, 0.42, 1.0), 0.78);
+    if (u.glow.a > 0.3 && hit % 2 == 0) tint = mix(tint, u.glow.rgb * 0.7, u.glow.a * 0.45);
+    float diff = saturate(dot(n, orbLight));
+    float amb = 0.50 + 0.14 * n.y + 0.10 * saturate(-n.y);   // sky above, light bounced off the floor below
+    float3 col = tint * (amb + 0.62 * diff) * orbShade(p, n, hit, u);
+    col += pow(saturate(dot(reflect(dn, n), orbLight)), 70.0) * 0.75;
+    float rim = pow(1.0 - saturate(dot(n, -dn)), 3.0);
+    col += rim * (u.glow.a > 0.05 ? u.glow.rgb * u.glow.a * 0.9 : u.surface * 0.2);
+    h.color = col;
+    h.z = max(p.z, 0.0);
+    return h;
+}
+
 fragment float4 fscene(VOut in [[stage_in]], constant U &u [[buffer(0)]]) {
     float3 o = u.eye;
     float3 d = float3(in.uv.x * u.aspect, in.uv.y, 0) - o;
@@ -455,6 +546,7 @@ fragment float4 fscene(VOut in [[stage_in]], constant U &u [[buffer(0)]]) {
     if (u.shape == 1) h = rings(o, d, u);
     else if (u.shape == 2) { h = grid(o, d, u); fogK = 0.24; }
     else if (u.shape == 3) { h = pins(o, d, u); fogK = 0.9; }
+    else if (u.shape == 5) { h = orbs(o, d, u); fogK = 0.14; }
     else h = tunnel(o, d, u);
     float fog = 1.0 - exp(-h.z * fogK);
     color = mix(h.color, u.deep, pow(saturate(fog), 1.15));
@@ -505,11 +597,11 @@ enum SceneRenderer {
         var phase: Float = 0
         var stepDepth: Float = 0.62
         switch p.effect {
-        case .still: if p.shape == .pins { phase = -1 }   // pins: no ripple
+        case .still: if p.shape == .pins || p.shape == .orbs { phase = -1 }   // no ripple or float
         case .flow: phase = (p.time * (p.shape == .space ? 0.35 : 0.22)).truncatingRemainder(dividingBy: 1)
         case .breathe:
             stepDepth *= 1 + 0.28 * sin(p.time * 0.55)
-            if p.shape == .pins { phase = -1 }
+            if p.shape == .pins || p.shape == .orbs { phase = -1 }
         }
         return SceneUniforms(eye: eye, aspect: p.aspect, surface: p.colors.surface, phase: phase, deep: p.colors.deep,
                              stepDepth: stepDepth, glow: p.colors.glow, ratio: p.shape == .rings ? 0.84 : 0.86,
