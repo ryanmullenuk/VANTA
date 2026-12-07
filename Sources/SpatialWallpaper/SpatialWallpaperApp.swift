@@ -16,6 +16,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["VANTA_STORAGE"] != nil {
             MainActor.assumeIsolated { Self.prepareScreenshot() }
         }
+        // Test hook: reset after launch and print what's left.
+        if ProcessInfo.processInfo.environment["VANTA_RESET_TEST"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                MainActor.assumeIsolated {
+                    let m = AppModel.shared
+                    print("before: items=\(m.library.items.count) shape=\(m.settings.sceneShape) kind=\(m.settings.wallpaperKind) active=\(m.isActive)")
+                    m.resetEverything()
+                    print("after: items=\(m.library.items.count) shape=\(m.settings.sceneShape) kind=\(m.settings.wallpaperKind) active=\(m.isActive) firstLaunch=\(m.isFirstLaunch)")
+                    NSApp.terminate(nil)
+                }
+            }
+        }
         // Renders the main window's SwiftUI content off-screen (works while the screen is locked; Metal views stay blank).
         if let out = ProcessInfo.processInfo.environment["VANTA_RENDER_WINDOW"] {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {

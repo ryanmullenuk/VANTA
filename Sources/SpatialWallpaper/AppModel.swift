@@ -487,6 +487,37 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: - Reset
+
+    /// Puts VANTA Spatial back to how it was when first installed: removes its copies of your photos and every
+    /// setting, then reopens it so the intro plays. The free trial and purchase are kept by the App Store.
+    func resetEverything() {
+        setActive(false)
+        for item in library.items { library.remove(item.id) }
+        if launchAtLogin { launchAtLogin = false }
+        for key in [Keys.settings, Keys.active, Keys.current, Keys.assignments, Keys.lastRotation,
+                    "introSeen", "loginPromptShown", "beforeFocus"] {
+            defaults.removeObject(forKey: key)
+        }
+        defaults.set(true, forKey: Keys.migrated)   // don't re-import the old version-1 photo
+        assignments = [:]
+        currentID = nil
+        selectedID = nil
+        errorMessage = nil
+        showPaywall = false
+        settings = WallpaperSettings()
+        introPlayed = false
+
+        // Reopen as a fresh launch (only possible from the installed app, not a development build).
+        let app = Bundle.main.bundleURL
+        guard app.pathExtension == "app" else { return }
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: app, configuration: config) { _, _ in
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
+    }
+
     // MARK: - Login item
 
     var launchAtLogin: Bool {

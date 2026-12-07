@@ -827,6 +827,7 @@ struct PowerPage: View {
 
 struct GeneralPage: View {
     @EnvironmentObject var model: AppModel
+    @State private var confirmReset = false
 
     var body: some View {
         SettingsPage(title: "General", subtitle: "Startup and details.") {
@@ -864,6 +865,17 @@ struct GeneralPage: View {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.pink)
+            }
+            SoftCard {
+                SoftRow(title: "Reset VANTA Spatial", detail: "Start again as if it were newly installed.", showDivider: false) {
+                    Button("Reset…") { confirmReset = true }.buttonStyle(SoftButtonStyle())
+                }
+            }
+            .alert("Reset VANTA Spatial?", isPresented: $confirmReset) {
+                Button("Reset", role: .destructive) { model.resetEverything() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This removes your photos from VANTA Spatial and puts every setting back to how it was when you first installed it, then reopens the app. The original photos on your Mac aren't touched, and your purchase or free trial isn't affected. This can't be undone.")
             }
             HStack(spacing: 14) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 52, height: 52)
