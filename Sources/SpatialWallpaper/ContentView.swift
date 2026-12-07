@@ -93,9 +93,25 @@ struct ContentView: View {
             if showSplash {
                 SplashView {
                     withAnimation(.easeInOut(duration: 0.7)) { showSplash = false }
+                    if !model.tourSeen {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if model.tourStep == nil && !model.tourSeen { model.startTour() } }
+                    }
                 }
                 .transition(.opacity)
             }
+        }
+        .overlayPreferenceValue(TourAnchorKey.self) { anchors in
+            GeometryReader { proxy in
+                if let index = model.tourStep, !showSplash, TourStep.all.indices.contains(index) {
+                    let step = TourStep.all[index]
+                    TourOverlay(index: index, target: step.anchor.flatMap { anchors[$0] }.map { proxy[$0] }, size: proxy.size)
+                        .transition(.opacity)
+                }
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: model.tourStep == nil)
+        .onChange(of: model.tourStep, initial: true) { _, step in
+            if let step, TourStep.all.indices.contains(step) { page = TourStep.all[step].page }
         }
         .sheet(isPresented: $model.showPaywall) { PaywallView().environmentObject(model) }
         .alert("Keep your spatial desktop after a restart?", isPresented: $model.showLoginPrompt) {
@@ -112,6 +128,8 @@ struct ContentView: View {
                 model.introPlayed = true
                 model.markIntroSeen()
                 showSplash = true
+            } else if !model.tourSeen && model.tourStep == nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if model.tourStep == nil && !model.tourSeen { model.startTour() } }
             }
         }
         .onDisappear { model.previewVisible = false }
@@ -184,6 +202,7 @@ struct Sidebar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .tourAnchor("page.\(p.rawValue)")
     }
 
     private var status: some View {
@@ -234,6 +253,7 @@ struct HomePage: View {
                     }
                     .buttonStyle(.plain)
                     .help("Use your camera to follow your head, so the scene moves as you lean and look around.")
+                    .tourAnchor("headtracking")
                     .padding(.top, 8)
                 }
                 if let error = model.errorMessage {
@@ -245,7 +265,7 @@ struct HomePage: View {
             }
             .padding(.horizontal, 40)
             Spacer(minLength: 20)
-            mainButton
+            mainButton.tourAnchor("start")
             Spacer(minLength: 16)
             if model.showsScene { sceneStrip.padding(.bottom, 18) }
             else if model.library.items.count > 1 { miniStrip.padding(.bottom, 18) }
@@ -353,7 +373,7 @@ struct HomePage: View {
     /// The current scene (click to choose another) and a way to switch to your own photos.
     private var sceneStrip: some View {
         HStack(spacing: 12) {
-            SceneButton()
+            SceneButton().tourAnchor("scene")
             if model.library.readyItems.isEmpty {
                 Button { model.choosePhotos() } label: { Label("Your photos", systemImage: "plus") }
                     .buttonStyle(SoftButtonStyle())
@@ -925,6 +945,9 @@ struct GeneralPage: View {
                     .foregroundStyle(Theme.pink)
             }
             SoftCard {
+                SoftRow(title: "Tour", detail: "A quick look at what each section does.") {
+                    Button("Show Tour Again") { model.startTour() }.buttonStyle(SoftButtonStyle())
+                }
                 SoftRow(title: "Reset VANTA Spatial", detail: "Start again as if it were newly installed.", showDivider: false) {
                     Button("Reset…") { confirmReset = true }.buttonStyle(SoftButtonStyle())
                 }

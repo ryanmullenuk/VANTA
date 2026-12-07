@@ -105,6 +105,14 @@ final class AppModel: ObservableObject {
     /// True until the intro has been seen once on this Mac.
     var isFirstLaunch: Bool { !defaults.bool(forKey: "introSeen") }
     func markIntroSeen() { defaults.set(true, forKey: "introSeen") }
+    /// The guided tour's current step, or nil when it isn't showing.
+    @Published var tourStep: Int?
+    var tourSeen: Bool { defaults.bool(forKey: "tourSeen") }
+    func startTour() { tourStep = 0 }
+    func endTour() {
+        tourStep = nil
+        defaults.set(true, forKey: "tourSeen")
+    }
     /// Asks once, after the first unlock, whether to open at login (needs the user's consent).
     @Published var showLoginPrompt = false
     func accessGranted() {
@@ -496,7 +504,7 @@ final class AppModel: ObservableObject {
         for item in library.items { library.remove(item.id) }
         if launchAtLogin { launchAtLogin = false }
         for key in [Keys.settings, Keys.active, Keys.current, Keys.assignments, Keys.lastRotation,
-                    "introSeen", "loginPromptShown", "beforeFocus"] {
+                    "introSeen", "loginPromptShown", "beforeFocus", "tourSeen"] {
             defaults.removeObject(forKey: key)
         }
         defaults.set(true, forKey: Keys.migrated)   // don't re-import the old version-1 photo
@@ -507,6 +515,7 @@ final class AppModel: ObservableObject {
         showPaywall = false
         settings = WallpaperSettings()
         introPlayed = false
+        tourStep = nil
 
         // Reopen as a fresh launch (only possible from the installed app, not a development build).
         let app = Bundle.main.bundleURL
