@@ -8,7 +8,7 @@ import Foundation
 extension SceneShape: AppEnum {
     static var typeDisplayRepresentation: TypeDisplayRepresentation { "Scene" }
     static var caseDisplayRepresentations: [SceneShape: DisplayRepresentation] {
-        [.orbs: "Orbs", .tunnel: "Tunnel", .rings: "Rings", .grid: "Grid Room", .pins: "Pins", .space: "Deep Space"]
+        [.orbs: "Orbs", .tunnel: "Tunnel", .rings: "Rings", .grid: "Grid Room", .pins: "Pins", .space: "Galaxy"]
     }
 }
 

@@ -10,7 +10,7 @@ enum WallpaperKind: String, Codable { case scene, photo }
 
 /// The built-in scenes. Each is a 3D space behind the screen that you look into.
 enum SceneShape: String, Codable, CaseIterable, Identifiable, Sendable {
-    case orbs, tunnel, rings, grid, pins, space
+    case space, orbs, tunnel, rings, grid, pins
     var id: Self { self }
 
     var label: String {
@@ -20,7 +20,7 @@ enum SceneShape: String, Codable, CaseIterable, Identifiable, Sendable {
         case .rings: return "Rings"
         case .grid: return "Grid Room"
         case .pins: return "Pins"
-        case .space: return "Deep Space"
+        case .space: return "Galaxy"
         }
     }
 
@@ -414,18 +414,44 @@ static float fbm(float2 p) {
     return v;
 }
 
-// Layers of stars at different depths in front of a far-off nebula.
+// A spiral galaxy far away: bright core, two dusty arms, tilted away from you.
+static float3 spiralGalaxy(float2 g, float3 armTint, float time) {
+    float c = 0.82, sn = 0.57;                         // tilt the disc
+    float2 p = float2(c * g.x - sn * g.y, sn * g.x + c * g.y);
+    p.y /= 0.42;                                        // seen at an angle
+    float r = length(p);
+    float a = atan2(p.y, p.x);
+    float arms = pow(0.5 + 0.5 * cos(2.0 * a - 5.2 * log(r + 0.05) + time * 0.015), 1.7);
+    float disc = exp(-r / 0.62);
+    float dust = fbm(p * 5.0 + 4.0);
+    float speckle = smoothstep(0.62, 0.9, vnoise(p * 38.0)) * disc * arms;
+    float core = exp(-r * r / 0.012) + 0.5 * exp(-r * r / 0.06);
+    float3 col = float3(1.0, 0.88, 0.72) * core * 1.1;
+    col += mix(armTint, float3(1.0, 0.85, 0.75), 0.25) * disc * arms * (0.35 + 0.65 * dust) * 0.9;
+    col += armTint * disc * 0.12;
+    col += float3(0.9, 0.95, 1.0) * speckle * 0.8;
+    col *= 1.0 - 0.45 * smoothstep(0.55, 0.8, dust) * disc;  // dark dust lanes
+    return col;
+}
+
+// Layers of stars at different depths in front of a distant galaxy and the haze of the Milky Way.
 static float3 space(float3 o, float3 d, float2 uv, constant U &u) {
     float spacing = 0.7 * u.stepDepth / 0.62;
     int layers = 16;
     float far = float(layers) * spacing;
-    // The nebula sits on the farthest plane, so it barely moves while the stars sweep past.
-    float2 nq = (o.xy + d.xy * ((far + 2 - o.z) / d.z)) * 0.08;
-    float cloud = smoothstep(0.35, 0.85, fbm(nq + 3.0));
-    float wisp = smoothstep(0.5, 0.9, fbm(nq * 2.3 - 7.0));
-    float3 nebulaTint = mix(u.surface, u.glow.rgb, saturate(u.glow.a * 1.5));
+    // The far backdrop barely moves while the stars sweep past.
+    float2 fp = o.xy + d.xy * ((far + 2 - o.z) / d.z);
+    float2 nq = fp * 0.08;
+    float3 tint = mix(u.surface, u.glow.rgb, saturate(u.glow.a * 1.5));
     float3 col = u.deep * (1.0 + 0.35 * (1.0 - saturate(length(uv) * 0.7)));
-    col += nebulaTint * (cloud * 0.16 + wisp * 0.10);
+    // Milky Way: a soft diagonal band of haze, broken up by dust.
+    float band = exp(-pow(dot(fp, float2(0.42, 0.91)) + 0.8, 2.0) / 9.0);
+    float haze = fbm(nq * 3.0 + 1.7);
+    col += tint * band * (0.14 + 0.30 * smoothstep(0.35, 0.85, haze));
+    col += tint * (smoothstep(0.35, 0.85, fbm(nq + 3.0)) * 0.08);
+    // The galaxy, off to one side so windows don't cover it.
+    float2 centre = float2(2.6 * u.aspect / 1.6, 1.3);
+    col += spiralGalaxy((fp - centre) / 2.7, tint, u.time);
     for (int k = 0; k < layers; k++) {
         float z = (float(k) + 1 - u.phase) * spacing;
         float t = (z - o.z) / d.z;
@@ -434,14 +460,16 @@ static float3 space(float3 o, float3 d, float2 uv, constant U &u) {
         float2 cell = floor(q / cs);
         float2 id = cell + float(k) * 17.31;
         float r = hash21(id);
-        if (r < 0.5) continue;
+        if (r < 0.58) continue;
         float2 at = (float2(hash21(id + 3.1), hash21(id + 7.7)) - 0.5) * 0.7;
         float dist = length(fract(q / cs) - 0.5 - at) * cs;
         float size = 0.007 + 0.016 * pow(hash21(id + 1.9), 3.0);
         float b = smoothstep(size, size * 0.2, dist) + 0.5 * exp(-dist / (size * 1.2));
         float fade = smoothstep(0.0, 0.6, z) * smoothstep(far, far - 2.0, z) * exp(-z * 0.10);
-        float3 tint = mix(float3(1.0), mix(u.surface, u.glow.rgb, u.glow.a), hash21(id + 5.3) * 0.7);
-        col += tint * b * fade * mix(0.7, 1.4, r);
+        float warm = hash21(id + 5.3);
+        float3 starColor = warm < 0.25 ? float3(1.0, 0.85, 0.7) : (warm > 0.8 ? float3(0.75, 0.85, 1.0) : float3(1.0));
+        starColor = mix(starColor, mix(u.surface, u.glow.rgb, u.glow.a), 0.25);
+        col += starColor * b * fade * mix(0.7, 1.4, r);
     }
     return col;
 }

@@ -32,8 +32,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let out = ProcessInfo.processInfo.environment["VANTA_RENDER_WINDOW"] {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                 MainActor.assumeIsolated {
-                    let host = NSHostingView(rootView: ContentView().environmentObject(AppModel.shared).frame(width: 1280, height: 800))
-                    host.frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
+                    let picker = ProcessInfo.processInfo.environment["VANTA_PAGE"] == "picker"
+                    let size = picker ? NSSize(width: 780, height: 660) : NSSize(width: 1280, height: 800)
+                    let root = picker ? AnyView(ScenePickerSheet().environmentObject(AppModel.shared))
+                                      : AnyView(ContentView().environmentObject(AppModel.shared).frame(width: 1280, height: 800))
+                    let host = NSHostingView(rootView: root)
+                    host.frame = NSRect(origin: .zero, size: size)
                     let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
                     window.contentView = host
                     window.orderFrontRegardless()
@@ -121,7 +125,7 @@ struct SpatialWallpaperApp: App {
             let out = URL(fileURLWithPath: args[i + 1])
             let look = args.count > i + 3 ? CGPoint(x: Double(args[i + 2]) ?? 0, y: Double(args[i + 3]) ?? 0) : CGPoint(x: 0.6, y: 0.35)
             for shape in SceneShape.allCases {
-                for palette in [ScenePalette.porcelain, .neon, .sunset] {
+                for palette in [ScenePalette.midnight, .porcelain, .neon, .sunset] {
                     for effect in [SceneEffect.still, .flow] {
                         let p = SceneRenderer.Params(shape: shape, colors: palette.colors(custom: CustomSceneColors()),
                                                      effect: effect, look: look, reach: 2.0, aspect: 1.6, time: 1.7)

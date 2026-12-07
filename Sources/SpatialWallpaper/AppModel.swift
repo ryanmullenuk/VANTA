@@ -64,8 +64,8 @@ struct WallpaperSettings: Codable, Equatable {
     var showIntro = false
     // Wallpaper content: the built-in head-tracked scene is the default until a photo is chosen.
     var wallpaperKind: WallpaperKind = .scene
-    var sceneShape: SceneShape = .orbs
-    var scenePalette: ScenePalette = .porcelain
+    var sceneShape: SceneShape = .space
+    var scenePalette: ScenePalette = .midnight
     var customColors = CustomSceneColors()
     var sceneEffect: SceneEffect = .still
     var showDockIcon = true

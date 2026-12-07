@@ -350,27 +350,10 @@ struct HomePage: View {
         }
     }
 
-    /// Quick scene picks, a colour menu, and a way to switch to your own photos.
+    /// The current scene (click to choose another) and a way to switch to your own photos.
     private var sceneStrip: some View {
-        HStack(spacing: 10) {
-            ForEach(SceneShape.allCases) { shape in
-                SceneThumbnail(shape: shape, selected: model.showsScene && model.settings.sceneShape == shape)
-                    .frame(width: 64)
-                    .onTapGesture { model.selectScene(shape: shape) }
-                    .help(shape.label)
-            }
-            Menu {
-                Picker("Colour", selection: Binding(get: { model.settings.scenePalette }, set: { model.selectScene($0) })) {
-                    ForEach(ScenePalette.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.inline)
-            } label: {
-                Label(model.settings.scenePalette.label, systemImage: "paintpalette")
-            }
-            .menuStyle(.button)
-            .buttonStyle(SoftButtonStyle())
-            .fixedSize()
-            .padding(.leading, 6)
+        HStack(spacing: 12) {
+            SceneButton()
             if model.library.readyItems.isEmpty {
                 Button { model.choosePhotos() } label: { Label("Your photos", systemImage: "plus") }
                     .buttonStyle(SoftButtonStyle())
@@ -380,7 +363,7 @@ struct HomePage: View {
                     .help("Back to your photo")
             }
         }
-        .frame(height: 48)
+        .frame(height: 56)
     }
 
     private var miniStrip: some View {
@@ -468,7 +451,7 @@ struct ScenesSection: View {
                 .pickerStyle(.segmented).labelsHidden().frame(width: 220)
             }
             label("Shape")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 14)], spacing: 14) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: SceneShape.allCases.count), spacing: 12) {
                 ForEach(SceneShape.allCases) { shape in
                     VStack(alignment: .leading, spacing: 6) {
                         SceneThumbnail(shape: shape, selected: model.showsScene && s.sceneShape == shape)
@@ -479,7 +462,7 @@ struct ScenesSection: View {
                 }
             }
             label("Colour")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 12)], spacing: 12) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: ScenePalette.allCases.count), spacing: 10) {
                 ForEach(ScenePalette.allCases) { palette in
                     VStack(alignment: .leading, spacing: 5) {
                         SceneThumbnail(palette: palette, selected: model.showsScene && s.scenePalette == palette)
@@ -500,6 +483,73 @@ struct ScenesSection: View {
 
     private func label(_ text: String) -> some View {
         Text(text.uppercased()).font(.system(size: 10, weight: .semibold)).kerning(0.6).foregroundStyle(Theme.tertiary)
+    }
+}
+
+/// Shows the current scene; click to open the scene picker.
+struct SceneButton: View {
+    @EnvironmentObject var model: AppModel
+    var large = false
+    @State private var open = false
+
+    private var summary: String {
+        let s = model.settings
+        var parts = [s.sceneShape.label, s.scenePalette.label]
+        if s.sceneEffect != .still { parts.append(s.sceneEffect.label) }
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        Button { open = true } label: {
+            HStack(spacing: 12) {
+                SceneThumbnail(selected: false).frame(width: large ? 112 : 64)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(large ? "Spatial scene" : "Scene")
+                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.tertiary)
+                    Text(summary).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+                    if large {
+                        Text("Change scene, colours and effect")
+                            .font(.system(size: 11)).foregroundStyle(Theme.secondary)
+                    }
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.secondary)
+                    .padding(.leading, 4)
+            }
+            .padding(6)
+            .padding(.trailing, 10)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(model.showsScene ? Theme.glow.opacity(0.7) : Theme.cardStroke, lineWidth: model.showsScene ? 1.5 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Choose a spatial scene")
+        .sheet(isPresented: $open) { ScenePickerSheet().environmentObject(model) }
+    }
+}
+
+/// The full scene picker: shapes, colours (including your own) and effects.
+struct ScenePickerSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            SoftBackground()
+            VStack(spacing: 0) {
+                ScrollView { ScenesSection().padding(28) }
+                HStack {
+                    Spacer()
+                    Button("Done") { dismiss() }
+                        .buttonStyle(SoftButtonStyle())
+                        .keyboardShortcut(.defaultAction)
+                }
+                .padding(.horizontal, 28)
+                .padding(.vertical, 16)
+            }
+        }
+        .frame(width: 780, height: 660)
     }
 }
 
@@ -545,7 +595,15 @@ struct LibraryPage: View {
                     Button { model.choosePhotos() } label: { Label("Add Photos", systemImage: "plus") }
                         .buttonStyle(SoftButtonStyle())
                 }
-                ScenesSection()
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Scene").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                    HStack(spacing: 12) {
+                        SceneButton(large: true)
+                        if !model.showsScene {
+                            Button("Use Scene") { model.selectScene() }.buttonStyle(SoftButtonStyle())
+                        }
+                    }
+                }
                 Text("Your photos").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
                 if model.library.items.isEmpty {
                     SoftCard {
