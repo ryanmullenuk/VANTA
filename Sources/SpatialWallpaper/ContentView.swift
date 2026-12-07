@@ -350,24 +350,34 @@ struct HomePage: View {
         }
     }
 
-    /// Quick colour picks for the built-in scene, plus a way to switch to your own photos.
+    /// Quick scene picks, a colour menu, and a way to switch to your own photos.
     private var sceneStrip: some View {
         HStack(spacing: 10) {
-            ForEach(ScenePalette.allCases) { palette in
-                SceneThumbnail(palette: palette, selected: model.settings.scenePalette == palette)
+            ForEach(SceneShape.allCases) { shape in
+                SceneThumbnail(shape: shape, selected: model.showsScene && model.settings.sceneShape == shape)
                     .frame(width: 64)
-                    .onTapGesture { model.selectScene(palette) }
-                    .help(palette.label)
+                    .onTapGesture { model.selectScene(shape: shape) }
+                    .help(shape.label)
             }
+            Menu {
+                Picker("Colour", selection: Binding(get: { model.settings.scenePalette }, set: { model.selectScene($0) })) {
+                    ForEach(ScenePalette.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Label(model.settings.scenePalette.label, systemImage: "paintpalette")
+            }
+            .menuStyle(.button)
+            .buttonStyle(SoftButtonStyle())
+            .fixedSize()
+            .padding(.leading, 6)
             if model.library.readyItems.isEmpty {
                 Button { model.choosePhotos() } label: { Label("Your photos", systemImage: "plus") }
                     .buttonStyle(SoftButtonStyle())
-                    .padding(.leading, 6)
             } else if let id = model.currentID ?? model.library.readyItems.first?.id {
                 Thumbnail(item: model.library.items.first { $0.id == id } ?? model.library.readyItems[0], width: 64, height: 40)
                     .onTapGesture { model.select(id) }
                     .help("Back to your photo")
-                    .padding(.leading, 6)
             }
         }
         .frame(height: 48)
@@ -437,12 +447,13 @@ struct Thumbnail: View {
     }
 }
 
-/// Built-in head-tracked scenes: pick a colour and an effect.
+/// Built-in head-tracked scenes: pick a shape, colours and an effect.
 struct ScenesSection: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let s = model.settings
+        VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Scenes").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
@@ -456,17 +467,67 @@ struct ScenesSection: View {
                 }
                 .pickerStyle(.segmented).labelsHidden().frame(width: 220)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 14)], spacing: 14) {
-                ForEach(ScenePalette.allCases) { palette in
+            label("Shape")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 14)], spacing: 14) {
+                ForEach(SceneShape.allCases) { shape in
                     VStack(alignment: .leading, spacing: 6) {
-                        SceneThumbnail(palette: palette,
-                                       selected: model.showsScene && model.settings.scenePalette == palette)
-                        Text(palette.label).font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                        SceneThumbnail(shape: shape, selected: model.showsScene && s.sceneShape == shape)
+                        Text(shape.label).font(.system(size: 12)).foregroundStyle(Theme.secondary)
                     }
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.selectScene(shape: shape) }
+                }
+            }
+            label("Colour")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 12)], spacing: 12) {
+                ForEach(ScenePalette.allCases) { palette in
+                    VStack(alignment: .leading, spacing: 5) {
+                        SceneThumbnail(palette: palette, selected: model.showsScene && s.scenePalette == palette)
+                        Text(palette.label).font(.system(size: 11)).foregroundStyle(Theme.secondary)
+                    }
+                    .contentShape(Rectangle())
                     .onTapGesture { model.selectScene(palette) }
                 }
             }
+            if s.scenePalette == .custom { CustomColorsCard() }
+            if s.scenePalette == .timeOfDay {
+                Label("Night blues, a warm sunrise, bright days and a sunset glow, changing gently through the day.",
+                      systemImage: "sun.horizon")
+                    .font(.system(size: 12)).foregroundStyle(Theme.secondary)
+            }
         }
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text.uppercased()).font(.system(size: 10, weight: .semibold)).kerning(0.6).foregroundStyle(Theme.tertiary)
+    }
+}
+
+/// Pick your own colours for the scenes.
+struct CustomColorsCard: View {
+    @EnvironmentObject var model: AppModel
+
+    private func color(_ path: WritableKeyPath<CustomSceneColors, SceneRGB>) -> Binding<Color> {
+        Binding(get: { model.settings.customColors[keyPath: path].color },
+                set: { model.settings.customColors[keyPath: path] = SceneRGB($0) })
+    }
+
+    var body: some View {
+        SoftCard {
+            SoftRow(title: "Walls", detail: "The main colour of the scene.") {
+                ColorPicker("", selection: color(\.walls), supportsOpacity: false).labelsHidden()
+            }
+            SoftRow(title: "Depth", detail: "The colour things fade into far away.") {
+                ColorPicker("", selection: color(\.depth), supportsOpacity: false).labelsHidden()
+            }
+            SoftRow(title: "Glow", detail: "Light along the edges.") {
+                ColorPicker("", selection: color(\.glow), supportsOpacity: false).labelsHidden()
+            }
+            SoftRow(title: "Glow strength", showDivider: false) {
+                Slider(value: $model.settings.customColors.glowStrength, in: 0...1).frame(width: 180)
+            }
+        }
+        .softControl()
     }
 }
 
@@ -543,13 +604,23 @@ struct SettingsPage<Content: View>: View {
     let title: String
     let subtitle: String
     var showPreview = false
+    /// Show the built-in scene as the preview when it's the wallpaper (the clock only applies to photos).
+    var scenePreview = false
     @ViewBuilder var content: Content
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 PageHeader(title: title, subtitle: subtitle)
-                if showPreview, let layers = model.selectedLayers {
+                if scenePreview && model.showsScene {
+                    TunnelPreview()
+                        .aspectRatio(16 / 10, contentMode: .fit)
+                        .frame(maxWidth: 420)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.14)))
+                        .shadow(color: Theme.glow.opacity(0.25), radius: 24, y: 8)
+                        .frame(maxWidth: .infinity)
+                } else if showPreview, let layers = model.selectedLayers {
                     SpatialPreview(layers: layers)
                         .aspectRatio(16 / 10, contentMode: .fit)
                         .frame(maxWidth: 420)
@@ -622,7 +693,7 @@ struct MotionPage: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        SettingsPage(title: "Motion", subtitle: "How the scene moves and how deep it feels.", showPreview: true) {
+        SettingsPage(title: "Motion", subtitle: "How the scene moves and how deep it feels.", showPreview: true, scenePreview: true) {
             SoftCard {
                 SoftRow(title: "Follow", detail: followDetail) {
                     Picker("", selection: $model.settings.motionSource) {
@@ -630,22 +701,45 @@ struct MotionPage: View {
                     }
                     .pickerStyle(.segmented).labelsHidden().frame(width: 290)
                 }
-                SoftRow(title: "Depth", detail: "How far near and far things move apart.") {
-                    Slider(value: $model.settings.intensity, in: 0.1...1).frame(width: 200)
-                }
-                SoftRow(title: "Focus", detail: "Which distance stays still: far scenery or nearby people.") {
-                    HStack(spacing: 8) {
-                        Text("Far").font(.caption).foregroundStyle(Theme.tertiary)
-                        Slider(value: $model.settings.focus, in: 0...1).frame(width: 150)
-                        Text("Near").font(.caption).foregroundStyle(Theme.tertiary)
+                if model.settings.motionSource == .head {
+                    SoftRow(title: "Sensitivity", detail: "How far the scene moves when you move your head.") {
+                        HStack(spacing: 8) {
+                            Text("Subtle").font(.caption).foregroundStyle(Theme.tertiary)
+                            Slider(value: $model.settings.headSensitivity, in: 0.4...2).frame(width: 150)
+                            Text("Strong").font(.caption).foregroundStyle(Theme.tertiary)
+                        }
+                    }
+                    SoftRow(title: "Centre", detail: model.settings.headCenter == .zero
+                            ? "Sit how you normally do, facing the screen, then press Recentre."
+                            : "Set to where you sat. Recentre again if you move your chair or screen.") {
+                        HStack(spacing: 8) {
+                            if model.settings.headCenter != .zero {
+                                Button("Reset") { model.settings.headCenter = .zero }.buttonStyle(SoftButtonStyle())
+                            }
+                            Button { model.recenterHead() } label: { Label("Recentre", systemImage: "scope") }
+                                .buttonStyle(SoftButtonStyle())
+                        }
                     }
                 }
-                SoftRow(title: "Zoom & tilt", detail: "Push in and turn slightly as the view moves.") {
-                    Toggle("", isOn: $model.settings.zoomTilt).toggleStyle(.switch).labelsHidden()
+                SoftRow(title: "Depth", detail: model.showsScene ? "How far the view can move as you look around." : "How far near and far things move apart.",
+                        showDivider: !(model.showsScene && model.settings.motionSource != .pointer)) {
+                    Slider(value: $model.settings.intensity, in: 0.1...1).frame(width: 200)
                 }
-                SoftRow(title: "Breathing zoom", detail: "A slow, gentle zoom in and out.",
-                        showDivider: model.settings.motionSource == .pointer) {
-                    Toggle("", isOn: $model.settings.breathing).toggleStyle(.switch).labelsHidden()
+                if !model.showsScene {
+                    SoftRow(title: "Focus", detail: "Which distance stays still: far scenery or nearby people.") {
+                        HStack(spacing: 8) {
+                            Text("Far").font(.caption).foregroundStyle(Theme.tertiary)
+                            Slider(value: $model.settings.focus, in: 0...1).frame(width: 150)
+                            Text("Near").font(.caption).foregroundStyle(Theme.tertiary)
+                        }
+                    }
+                    SoftRow(title: "Zoom & tilt", detail: "Push in and turn slightly as the view moves.") {
+                        Toggle("", isOn: $model.settings.zoomTilt).toggleStyle(.switch).labelsHidden()
+                    }
+                    SoftRow(title: "Breathing zoom", detail: "A slow, gentle zoom in and out.",
+                            showDivider: model.settings.motionSource == .pointer) {
+                        Toggle("", isOn: $model.settings.breathing).toggleStyle(.switch).labelsHidden()
+                    }
                 }
                 if model.settings.motionSource == .pointer {
                     SoftRow(title: "Drift when idle", detail: "Keep moving softly when the pointer rests.", showDivider: false) {
@@ -790,14 +884,51 @@ struct MenuContent: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.openWindow) private var openWindow
 
+    /// Checkmarks only show while the built-in scene is on the desktop.
+    private var shape: Binding<SceneShape?> {
+        Binding(get: { model.showsScene ? model.settings.sceneShape : nil },
+                set: { if let v = $0 { model.selectScene(shape: v) } })
+    }
+    private var palette: Binding<ScenePalette?> {
+        Binding(get: { model.showsScene ? model.settings.scenePalette : nil },
+                set: { if let v = $0 { model.selectScene(v) } })
+    }
+    private var effect: Binding<SceneEffect> {
+        Binding(get: { model.settings.sceneEffect }, set: { model.settings.sceneEffect = $0; model.selectScene() })
+    }
+
     var body: some View {
         Button(model.isActive ? "Turn Off VANTA Spatial" : "Turn On VANTA Spatial") {
             model.setActive(!model.isActive)
         }
-        .disabled(model.library.readyItems.isEmpty)
-        Button("Next Photo") { model.advance() }
-            .disabled(model.library.readyItems.count < 2)
-        Toggle("Clock", isOn: $model.settings.showClock)
+        Divider()
+        Picker("Scene", selection: shape) {
+            ForEach(SceneShape.allCases) { Text($0.label).tag(Optional($0)) }
+        }
+        Picker("Colour", selection: palette) {
+            ForEach(ScenePalette.allCases) { Text($0.label).tag(Optional($0)) }
+        }
+        Picker("Effect", selection: effect) {
+            ForEach(SceneEffect.allCases) { Text($0.label).tag($0) }
+        }
+        if !model.library.readyItems.isEmpty {
+            if model.showsScene {
+                Button("Show My Photos") {
+                    if let id = model.currentID ?? model.library.readyItems.first?.id { model.select(id) }
+                }
+            } else {
+                Button("Next Photo") { model.advance() }
+                    .disabled(model.library.readyItems.count < 2)
+                Toggle("Clock", isOn: $model.settings.showClock)
+            }
+        }
+        Divider()
+        Picker("Follow", selection: $model.settings.motionSource) {
+            ForEach(MotionSource.allCases) { Text($0.label).tag($0) }
+        }
+        if model.settings.motionSource == .head {
+            Button("Recentre Head Tracking") { model.recenterHead() }
+        }
         Divider()
         Button("Open VANTA Spatial…") {
             openWindow(id: "main")

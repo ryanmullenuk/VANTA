@@ -8,10 +8,83 @@ import simd
 /// What the wallpaper shows: a built-in head-tracked scene or a photo from the library.
 enum WallpaperKind: String, Codable { case scene, photo }
 
-/// Colour schemes for the built-in tunnel scene.
-enum ScenePalette: String, Codable, CaseIterable, Identifiable {
-    case porcelain, midnight, neon, sunset, mint, graphite
+/// The built-in scenes. Each is a 3D space behind the screen that you look into.
+enum SceneShape: String, Codable, CaseIterable, Identifiable, Sendable {
+    case tunnel, rings, grid, pins, space
     var id: Self { self }
+
+    var label: String {
+        switch self {
+        case .tunnel: return "Tunnel"
+        case .rings: return "Rings"
+        case .grid: return "Grid Room"
+        case .pins: return "Pins"
+        case .space: return "Deep Space"
+        }
+    }
+
+    var index: Int32 {
+        switch self {
+        case .tunnel: return 0
+        case .rings: return 1
+        case .grid: return 2
+        case .pins: return 3
+        case .space: return 4
+        }
+    }
+}
+
+/// An RGB colour that can be saved in settings.
+struct SceneRGB: Codable, Equatable {
+    var r: Double, g: Double, b: Double
+    var simd: SIMD3<Float> { [Float(r), Float(g), Float(b)] }
+    var color: Color { Color(red: r, green: g, blue: b) }
+
+    init(r: Double, g: Double, b: Double) { self.r = r; self.g = g; self.b = b }
+    init(_ color: Color) {
+        let c = NSColor(color).usingColorSpace(.sRGB) ?? .white
+        r = Double(c.redComponent); g = Double(c.greenComponent); b = Double(c.blueComponent)
+    }
+}
+
+/// The user's own colours for the scenes.
+struct CustomSceneColors: Codable, Equatable {
+    var walls = SceneRGB(r: 0.55, g: 0.75, b: 0.95)
+    var depth = SceneRGB(r: 0.03, g: 0.05, b: 0.12)
+    var glow = SceneRGB(r: 0.40, g: 0.90, b: 1.0)
+    var glowStrength = 0.6
+}
+
+/// The colours a scene is drawn with.
+struct SceneColors: Equatable {
+    var surface: SIMD3<Float>
+    var deep: SIMD3<Float>
+    var glow: SIMD4<Float>
+
+    func mixed(with o: SceneColors, _ t: Float) -> SceneColors {
+        SceneColors(surface: simd_mix(surface, o.surface, SIMD3(repeating: t)),
+                    deep: simd_mix(deep, o.deep, SIMD3(repeating: t)),
+                    glow: simd_mix(glow, o.glow, SIMD4(repeating: t)))
+    }
+
+    private func color(_ v: SIMD3<Float>) -> Color { Color(red: Double(v.x), green: Double(v.y), blue: Double(v.z)) }
+    var surfaceColor: Color { color(surface) }
+    var deepColor: Color { color(deep) }
+    var glowColor: Color? { glow.w > 0.2 ? color(SIMD3(glow.x, glow.y, glow.z)) : nil }
+
+    /// Rounded values, for caching thumbnails.
+    var key: String {
+        [surface.x, surface.y, surface.z, deep.x, deep.y, deep.z, glow.x, glow.y, glow.z, glow.w]
+            .map { String(Int(($0 * 100).rounded())) }.joined(separator: ",")
+    }
+}
+
+/// Colour schemes for the scenes, including your own colours and colours that follow the time of day.
+enum ScenePalette: String, Codable, CaseIterable, Identifiable, Sendable {
+    case porcelain, midnight, neon, sunset, mint, graphite, timeOfDay, custom
+    var id: Self { self }
+
+    static let presets: [ScenePalette] = [.porcelain, .midnight, .neon, .sunset, .mint, .graphite]
 
     var label: String {
         switch self {
@@ -21,37 +94,60 @@ enum ScenePalette: String, Codable, CaseIterable, Identifiable {
         case .sunset: return "Sunset"
         case .mint: return "Mint"
         case .graphite: return "Graphite"
+        case .timeOfDay: return "Time of Day"
+        case .custom: return "Custom"
         }
     }
 
-    /// Wall colour, colour far down the tunnel, and edge glow (alpha = glow strength).
-    var colors: (surface: SIMD3<Float>, deep: SIMD3<Float>, glow: SIMD4<Float>) {
+    /// Wall colour, colour far into the scene, and edge glow (alpha = glow strength).
+    private var preset: SceneColors {
         switch self {
-        case .porcelain: return ([0.93, 0.95, 0.99], [0.20, 0.23, 0.29], [1, 1, 1, 0])
-        case .midnight: return ([0.30, 0.38, 0.62], [0.02, 0.03, 0.08], [0.55, 0.75, 1.0, 0.35])
-        case .neon: return ([0.17, 0.12, 0.30], [0.0, 0.0, 0.02], [1.0, 0.25, 0.85, 1.0])
-        case .sunset: return ([1.0, 0.72, 0.58], [0.35, 0.08, 0.30], [1.0, 0.85, 0.6, 0.25])
-        case .mint: return ([0.80, 0.97, 0.90], [0.05, 0.25, 0.27], [1, 1, 1, 0.1])
-        case .graphite: return ([0.38, 0.40, 0.44], [0.02, 0.02, 0.03], [0.9, 0.95, 1.0, 0.15])
+        case .porcelain: return SceneColors(surface: [0.93, 0.95, 0.99], deep: [0.20, 0.23, 0.29], glow: [1, 1, 1, 0])
+        case .midnight: return SceneColors(surface: [0.30, 0.38, 0.62], deep: [0.02, 0.03, 0.08], glow: [0.55, 0.75, 1.0, 0.35])
+        case .neon: return SceneColors(surface: [0.17, 0.12, 0.30], deep: [0.0, 0.0, 0.02], glow: [1.0, 0.25, 0.85, 1.0])
+        case .sunset: return SceneColors(surface: [1.0, 0.72, 0.58], deep: [0.35, 0.08, 0.30], glow: [1.0, 0.85, 0.6, 0.25])
+        case .mint: return SceneColors(surface: [0.80, 0.97, 0.90], deep: [0.05, 0.25, 0.27], glow: [1, 1, 1, 0.1])
+        case .graphite: return SceneColors(surface: [0.38, 0.40, 0.44], deep: [0.02, 0.02, 0.03], glow: [0.9, 0.95, 1.0, 0.15])
+        case .timeOfDay, .custom: return ScenePalette.porcelain.preset
         }
     }
 
-    var swatch: Color {
-        let c = colors.surface
-        return Color(red: Double(c.x), green: Double(c.y), blue: Double(c.z))
+    func colors(custom: CustomSceneColors, at date: Date = Date()) -> SceneColors {
+        switch self {
+        case .custom:
+            return SceneColors(surface: custom.walls.simd, deep: custom.depth.simd,
+                               glow: SIMD4(custom.glow.simd, Float(custom.glowStrength)))
+        case .timeOfDay:
+            return Self.daylight(at: date)
+        default:
+            return preset
+        }
     }
-    var deepSwatch: Color {
-        let c = colors.deep
-        return Color(red: Double(c.x), green: Double(c.y), blue: Double(c.z))
-    }
-    var glowSwatch: Color? {
-        let g = colors.glow
-        return g.w > 0.2 ? Color(red: Double(g.x), green: Double(g.y), blue: Double(g.z)) : nil
+
+    /// Night blues, a warm sunrise, bright white days and a sunset glow, blended through the day.
+    static func daylight(at date: Date) -> SceneColors {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        let hour = Double(parts.hour ?? 12) + Double(parts.minute ?? 0) / 60
+        let keys: [(Double, ScenePalette)] = [(0, .midnight), (5, .midnight), (6.5, .sunset), (8.5, .porcelain),
+                                              (17, .porcelain), (19, .sunset), (21, .midnight), (24, .midnight)]
+        for i in 0..<(keys.count - 1) where hour >= keys[i].0 && hour <= keys[i + 1].0 {
+            let span = keys[i + 1].0 - keys[i].0
+            let t = span > 0 ? (hour - keys[i].0) / span : 0
+            let s = Float(t * t * (3 - 2 * t))
+            return keys[i].1.preset.mixed(with: keys[i + 1].1.preset, s)
+        }
+        return ScenePalette.midnight.preset
     }
 }
 
-/// How the tunnel moves on its own, on top of head or pointer motion.
-enum SceneEffect: String, Codable, CaseIterable, Identifiable {
+extension WallpaperSettings {
+    func sceneColors(_ palette: ScenePalette? = nil, at date: Date = Date()) -> SceneColors {
+        (palette ?? scenePalette).colors(custom: customColors, at: date)
+    }
+}
+
+/// How the scene moves on its own, on top of head or pointer motion.
+enum SceneEffect: String, Codable, CaseIterable, Identifiable, Sendable {
     case still, flow, breathe
     var id: Self { self }
     var label: String {
@@ -112,7 +208,7 @@ final class MotionSampler {
 
 // MARK: - Renderer
 
-private let tunnelShader = """
+private let sceneShader = """
 #include <metal_stdlib>
 using namespace metal;
 
@@ -121,79 +217,253 @@ struct U {
     float3 surface; float phase;
     float3 deep; float stepDepth;
     float4 glow;
-    float ratio; int steps; float2 pad;
+    float ratio; int steps; int shape; float time;
 };
 
 struct VOut { float4 pos [[position]]; float2 uv; };
+struct Hit { float3 color; float z; float glow; };
 
-vertex VOut vtunnel(uint vid [[vertex_id]]) {
+vertex VOut vscene(uint vid [[vertex_id]]) {
     float2 p = float2((vid << 1) & 2, vid & 2);
     VOut o; o.pos = float4(p * 2 - 1, 0, 1); o.uv = p * 2 - 1;
     return o;
 }
 
-// Ray-casts a stepped rectangular tunnel behind the screen. The screen is the plane z = 0
-// (half-height 1, half-width = aspect); the viewer's eye sits in front of it at u.eye.
-fragment float4 ftunnel(VOut in [[stage_in]], constant U &u [[buffer(0)]]) {
-    float3 o = u.eye;
-    float3 p = float3(in.uv.x * u.aspect, in.uv.y, 0);
-    float3 d = p - o;
+static float hash21(float2 p) {
+    p = fract(p * float2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
 
-    float3 color = u.deep;
-    float zHit = 1e3;
-    float glowAmt = 0;
+// Shading shared by the tunnels: light comes from above and in front, so floors are bright and ceilings darker.
+static float wallLight(float base, float f) {
+    float lit = base * (1.0 - 0.32 * smoothstep(0.45, 1.0, f));   // shadow where the wall meets the next step
+    return lit + 0.05 * (1.0 - smoothstep(0.0, 0.12, f));         // highlight on the front edge
+}
+static float stepLight(float across) {
+    return mix(0.78, 1.0, smoothstep(0.0, 0.55, across)) + 0.06 * smoothstep(0.82, 1.0, across);
+}
 
+// A stepped rectangular tunnel. The screen is the plane z = 0 (half-height 1, half-width = aspect).
+static Hit tunnel(float3 o, float3 d, constant U &u) {
+    Hit h = { u.deep, 1e3, 0 };
     float zPrev = 0;
     for (int j = 0; j < u.steps; j++) {
-        float uj = float(j) - u.phase;
-        float uk = uj + 1;
-        float z0 = max(uj, 0.0) * u.stepDepth;
-        float z1 = max(uk, 0.0) * u.stepDepth;
+        float uj = float(j) - u.phase, uk = uj + 1;
+        float z0 = max(uj, 0.0) * u.stepDepth, z1 = max(uk, 0.0) * u.stepDepth;
         float s0 = pow(u.ratio, uj), s1 = pow(u.ratio, uk);
-        float W = u.aspect * s0, H = s0;
-        float W2 = u.aspect * s1, H2 = s1;
+        float W = u.aspect * s0, H = s0, W2 = u.aspect * s1, H2 = s1;
         if (z1 <= zPrev + 1e-5) continue;
-
-        // Where the ray reaches this segment's side walls.
         float zx = d.x != 0 ? o.z + (sign(d.x) * W - o.x) * d.z / d.x : 1e9;
         float zy = d.y != 0 ? o.z + (sign(d.y) * H - o.y) * d.z / d.y : 1e9;
         float zw = min(zx, zy);
         if (zw < z1 && zw >= zPrev - 1e-4) {
-            // Side wall. Light comes from above and in front: floors bright, ceilings darker.
-            float lit = zx < zy ? (d.x > 0 ? 0.84 : 0.88) : (d.y > 0 ? 0.72 : 0.97);
+            float base = zx < zy ? (d.x > 0 ? 0.84 : 0.88) : (d.y > 0 ? 0.72 : 0.97);
             float f = saturate((zw - z0) / max(z1 - z0, 1e-4));
-            lit *= 1.0 - 0.32 * smoothstep(0.45, 1.0, f);      // shadow where the wall meets the next step
-            lit += 0.05 * (1.0 - smoothstep(0.0, 0.12, f));    // highlight on the front edge
-            color = u.surface * lit;
-            glowAmt = 1.0 - smoothstep(0.0, 0.07, f);
-            zHit = zw;
-            break;
+            h.color = u.surface * wallLight(base, f);
+            h.glow = 1.0 - smoothstep(0.0, 0.07, f);
+            h.z = zw;
+            return h;
         }
-
         float t = (z1 - o.z) / d.z;
         float2 q = o.xy + d.xy * t;
         if (abs(q.x) < W2 && abs(q.y) < H2) { zPrev = z1; continue; }
-
-        // The flat step facing the viewer.
         float across = min((W - abs(q.x)) / max(W - W2, 1e-4), (H - abs(q.y)) / max(H - H2, 1e-4));
-        float lit = mix(0.78, 1.0, smoothstep(0.0, 0.55, across));
-        lit += 0.06 * smoothstep(0.82, 1.0, across);
-        color = u.surface * lit;
-        glowAmt = smoothstep(0.9, 1.0, across);
-        zHit = z1;
-        break;
+        h.color = u.surface * stepLight(across);
+        h.glow = smoothstep(0.9, 1.0, across);
+        h.z = z1;
+        return h;
     }
+    return h;
+}
 
-    // Fade into the colour at the far end of the tunnel.
-    float fog = 1.0 - exp(-zHit * 0.30);
-    color = mix(color, u.deep, pow(saturate(fog), 1.15));
-    color += u.glow.rgb * u.glow.a * glowAmt * (1.0 - fog * 0.6);
-    float vig = 1.0 - 0.10 * dot(in.uv, in.uv) * 0.5;
+// A stepped round tunnel, seen through a porthole in the screen.
+static Hit rings(float3 o, float3 d, constant U &u) {
+    Hit h = { u.deep, 1e3, 0 };
+    float2 os = o.xy;
+    float2 ds = d.xy;
+    float scale = min(u.aspect, 1.0) * 0.98;   // the porthole fits the screen height
+    float r0 = pow(u.ratio, -u.phase) * scale;
+    float2 screen = o.xy + d.xy;
+    if (length(screen) > r0) {
+        float e = length(screen) - r0;
+        h.color = u.surface * (0.93 + 0.05 * smoothstep(0.0, 0.05, e));
+        h.glow = 1.0 - smoothstep(0.0, 0.03, e);
+        h.z = 0;
+        return h;
+    }
+    float zPrev = 0;
+    float a = dot(ds, ds), b = 2 * dot(os, ds);
+    for (int j = 0; j < u.steps; j++) {
+        float uj = float(j) - u.phase, uk = uj + 1;
+        float z0 = max(uj, 0.0) * u.stepDepth, z1 = max(uk, 0.0) * u.stepDepth;
+        float R = pow(u.ratio, uj) * scale, R2 = pow(u.ratio, uk) * scale;
+        if (z1 <= zPrev + 1e-5) continue;
+        float c = dot(os, os) - R * R;
+        float disc = b * b - 4 * a * c;
+        if (a > 1e-8 && disc > 0) {
+            float t = (-b + sqrt(disc)) / (2 * a);
+            float zw = o.z + d.z * t;
+            if (zw < z1 && zw >= zPrev - 1e-4) {
+                float2 n = normalize(os + ds * t);
+                float f = saturate((zw - z0) / max(z1 - z0, 1e-4));
+                h.color = u.surface * wallLight(mix(0.97, 0.74, 0.5 + 0.5 * n.y) - 0.04 * abs(n.x), f);
+                h.glow = 1.0 - smoothstep(0.0, 0.07, f);
+                h.z = zw;
+                return h;
+            }
+        }
+        float t = (z1 - o.z) / d.z;
+        float r = length(os + ds * t);
+        if (r < R2) { zPrev = z1; continue; }
+        float across = (R - r) / max(R - R2, 1e-4);
+        h.color = u.surface * stepLight(across);
+        h.glow = smoothstep(0.9, 1.0, across);
+        h.z = z1;
+        return h;
+    }
+    return h;
+}
+
+// A deep box room lined with a grid.
+static Hit grid(float3 o, float3 d, constant U &u) {
+    float D = 7.5 * u.stepDepth;
+    float tx = d.x != 0 ? (sign(d.x) * u.aspect - o.x) / d.x : 1e9;
+    float ty = d.y != 0 ? (sign(d.y) - o.y) / d.y : 1e9;
+    float tz = (D - o.z) / d.z;
+    float t = min(min(tx, ty), tz);
+    float3 p = o + d * t;
+    float z = p.z + u.phase;               // Flow slides the lines towards you
+    float2 g; float lit;
+    if (t == tz) { g = p.xy; lit = 0.66; }
+    else if (t == tx) { g = float2(z, p.y); lit = d.x > 0 ? 0.84 : 0.88; }
+    else { g = float2(p.x, z); lit = d.y > 0 ? 0.72 : 0.97; }
+    float2 cell = g / 0.25;
+    float2 dist = abs(fract(cell - 0.5) - 0.5) / max(fwidth(cell), 1e-4);
+    float line = 1.0 - min(min(dist.x, dist.y) / 1.3, 1.0);
+    Hit h;
+    h.color = u.surface * lit;
+    if (u.glow.a > 0.05) h.color += u.glow.rgb * u.glow.a * line * 0.9;
+    else h.color = mix(h.color, u.surface * lit * 0.62, line * 0.85);
+    // Soft shadow where walls meet.
+    float2 edge = float2(u.aspect - abs(p.x), 1 - abs(p.y));
+    float corner = t == tz ? min(edge.x, edge.y) : (t == tx ? edge.y : edge.x);
+    h.color *= mix(0.82, 1.0, smoothstep(0.0, 0.35, corner));
+    h.z = p.z;
+    h.glow = 0;
+    return h;
+}
+
+// A board of square pins pushed back to different depths, like pin art.
+static float pinDepth(float2 cell, constant U &u) {
+    float r = hash21(cell);
+    float wave = 0.5 + 0.5 * sin(cell.x * 0.55 + cell.y * 0.35 - u.time * 1.3);
+    float calm = 0.5 + 0.5 * sin(cell.x * 0.31 + 1.3) * cos(cell.y * 0.27 - 0.6);
+    float h = u.phase >= 0 ? mix(r, wave, 0.85) : mix(r, calm, 0.6);   // Flow ripples the pins
+    return (0.08 + 0.85 * h) * u.stepDepth / 0.62;
+}
+
+static Hit pins(float3 o, float3 d, constant U &u) {
+    Hit h = { u.deep, 1e3, 0 };
+    float c = 0.16;
+    float2 pos = o.xy + d.xy;               // where the ray crosses the screen (t = 1)
+    float2 cell = floor(pos / c);
+    float2 stepv = float2(d.x >= 0 ? 1 : -1, d.y >= 0 ? 1 : -1);
+    float2 tDelta = float2(d.x != 0 ? abs(c / d.x) : 1e9, d.y != 0 ? abs(c / d.y) : 1e9);
+    float2 bound = (cell + max(stepv, 0.0)) * c;
+    float2 tMax = float2(d.x != 0 ? (bound.x - o.x) / d.x : 1e9, d.y != 0 ? (bound.y - o.y) / d.y : 1e9);
+    float tEnter = 1;
+    int side = -1;
+    for (int i = 0; i < 80; i++) {
+        float pd = pinDepth(cell, u);
+        float tExit = min(tMax.x, tMax.y);
+        float zEnter = o.z + d.z * tEnter, zExit = o.z + d.z * tExit;
+        if (side >= 0 && zEnter >= pd) {
+            float base = side == 0 ? (stepv.x > 0 ? 0.80 : 0.86) : (stepv.y > 0 ? 0.66 : 0.95);
+            float down = saturate((zEnter - pd) / 0.5);
+            h.color = u.surface * base * (1.0 - 0.35 * down);
+            h.glow = 1.0 - smoothstep(0.0, 0.04, zEnter - pd);
+            h.z = zEnter;
+            return h;
+        }
+        if (zExit >= pd) {
+            float t = (pd - o.z) / d.z;
+            float2 local = fract((o.xy + d.xy * t) / c);
+            float edge = min(min(local.x, 1 - local.x), min(local.y, 1 - local.y));
+            h.color = u.surface * (0.97 + 0.05 * smoothstep(0.02, 0.0, edge));
+            h.glow = smoothstep(0.06, 0.0, edge);
+            h.z = pd;
+            return h;
+        }
+        if (tMax.x < tMax.y) { tEnter = tMax.x; tMax.x += tDelta.x; cell.x += stepv.x; side = 0; }
+        else { tEnter = tMax.y; tMax.y += tDelta.y; cell.y += stepv.y; side = 1; }
+    }
+    return h;
+}
+
+static float vnoise(float2 p) {
+    float2 i = floor(p), f = fract(p);
+    f = f * f * (3 - 2 * f);
+    return mix(mix(hash21(i), hash21(i + float2(1, 0)), f.x), mix(hash21(i + float2(0, 1)), hash21(i + 1), f.x), f.y);
+}
+static float fbm(float2 p) {
+    float v = 0, a = 0.5;
+    for (int i = 0; i < 5; i++) { v += a * vnoise(p); p = p * 2.03 + 11.7; a *= 0.5; }
+    return v;
+}
+
+// Layers of stars at different depths in front of a far-off nebula.
+static float3 space(float3 o, float3 d, float2 uv, constant U &u) {
+    float spacing = 0.7 * u.stepDepth / 0.62;
+    int layers = 16;
+    float far = float(layers) * spacing;
+    // The nebula sits on the farthest plane, so it barely moves while the stars sweep past.
+    float2 nq = (o.xy + d.xy * ((far + 2 - o.z) / d.z)) * 0.08;
+    float cloud = smoothstep(0.35, 0.85, fbm(nq + 3.0));
+    float wisp = smoothstep(0.5, 0.9, fbm(nq * 2.3 - 7.0));
+    float3 nebulaTint = mix(u.surface, u.glow.rgb, saturate(u.glow.a * 1.5));
+    float3 col = u.deep * (1.0 + 0.35 * (1.0 - saturate(length(uv) * 0.7)));
+    col += nebulaTint * (cloud * 0.16 + wisp * 0.10);
+    for (int k = 0; k < layers; k++) {
+        float z = (float(k) + 1 - u.phase) * spacing;
+        float t = (z - o.z) / d.z;
+        float2 q = o.xy + d.xy * t;
+        float cs = 0.42;
+        float2 cell = floor(q / cs);
+        float2 id = cell + float(k) * 17.31;
+        float r = hash21(id);
+        if (r < 0.5) continue;
+        float2 at = (float2(hash21(id + 3.1), hash21(id + 7.7)) - 0.5) * 0.7;
+        float dist = length(fract(q / cs) - 0.5 - at) * cs;
+        float size = 0.007 + 0.016 * pow(hash21(id + 1.9), 3.0);
+        float b = smoothstep(size, size * 0.2, dist) + 0.5 * exp(-dist / (size * 1.2));
+        float fade = smoothstep(0.0, 0.6, z) * smoothstep(far, far - 2.0, z) * exp(-z * 0.10);
+        float3 tint = mix(float3(1.0), mix(u.surface, u.glow.rgb, u.glow.a), hash21(id + 5.3) * 0.7);
+        col += tint * b * fade * mix(0.7, 1.4, r);
+    }
+    return col;
+}
+
+fragment float4 fscene(VOut in [[stage_in]], constant U &u [[buffer(0)]]) {
+    float3 o = u.eye;
+    float3 d = float3(in.uv.x * u.aspect, in.uv.y, 0) - o;
+    float3 color;
+    float vig = 1.0 - 0.05 * dot(in.uv, in.uv);
+    if (u.shape == 4) return float4(space(o, d, in.uv, u) * vig, 1);
+    Hit h;
+    float fogK = 0.30;
+    if (u.shape == 1) h = rings(o, d, u);
+    else if (u.shape == 2) { h = grid(o, d, u); fogK = 0.24; }
+    else if (u.shape == 3) { h = pins(o, d, u); fogK = 0.9; }
+    else h = tunnel(o, d, u);
+    float fog = 1.0 - exp(-h.z * fogK);
+    color = mix(h.color, u.deep, pow(saturate(fog), 1.15));
+    color += u.glow.rgb * u.glow.a * h.glow * (1.0 - fog * 0.6);
     return float4(color * vig, 1);
 }
 """
 
-private struct TunnelUniforms {
+private struct SceneUniforms {
     var eye: SIMD3<Float>
     var aspect: Float
     var surface: SIMD3<Float>
@@ -203,32 +473,94 @@ private struct TunnelUniforms {
     var glow: SIMD4<Float>
     var ratio: Float
     var steps: Int32
-    var pad: SIMD2<Float> = .zero
+    var shape: Int32
+    var time: Float
 }
 
-/// Draws the built-in tunnel scene, seen from wherever your head (or pointer) is.
-final class TunnelView: MTKView {
-    private static let sharedDevice = MTLCreateSystemDefaultDevice()!
-    private static let pipeline: MTLRenderPipelineState = {
-        let library = try! sharedDevice.makeLibrary(source: tunnelShader, options: nil)
+/// Builds the shader once and draws any scene into a render pass.
+enum SceneRenderer {
+    static let device = MTLCreateSystemDefaultDevice()!
+    static let pipeline: MTLRenderPipelineState = {
+        let library = try! device.makeLibrary(source: sceneShader, options: nil)
         let desc = MTLRenderPipelineDescriptor()
-        desc.vertexFunction = library.makeFunction(name: "vtunnel")
-        desc.fragmentFunction = library.makeFunction(name: "ftunnel")
+        desc.vertexFunction = library.makeFunction(name: "vscene")
+        desc.fragmentFunction = library.makeFunction(name: "fscene")
         desc.colorAttachments[0].pixelFormat = .bgra8Unorm
-        return try! sharedDevice.makeRenderPipelineState(descriptor: desc)
+        return try! device.makeRenderPipelineState(descriptor: desc)
     }()
+    static let queue = device.makeCommandQueue()!
 
-    private let queue: MTLCommandQueue
+    struct Params {
+        var shape: SceneShape
+        var colors: SceneColors
+        var effect: SceneEffect = .still
+        var look: CGPoint = .zero
+        var reach: Float = 1.3
+        var aspect: Float
+        var time: Float = 0
+    }
+
+    fileprivate static func uniforms(_ p: Params) -> SceneUniforms {
+        let eye = SIMD3<Float>(Float(p.look.x) * p.reach * p.aspect * 0.55, Float(p.look.y) * p.reach * 0.55, -2.6)
+        var phase: Float = 0
+        var stepDepth: Float = 0.62
+        switch p.effect {
+        case .still: if p.shape == .pins { phase = -1 }   // pins: no ripple
+        case .flow: phase = (p.time * (p.shape == .space ? 0.35 : 0.22)).truncatingRemainder(dividingBy: 1)
+        case .breathe:
+            stepDepth *= 1 + 0.28 * sin(p.time * 0.55)
+            if p.shape == .pins { phase = -1 }
+        }
+        return SceneUniforms(eye: eye, aspect: p.aspect, surface: p.colors.surface, phase: phase, deep: p.colors.deep,
+                             stepDepth: stepDepth, glow: p.colors.glow, ratio: p.shape == .rings ? 0.84 : 0.86,
+                             steps: 22, shape: p.shape.index, time: p.time)
+    }
+
+    static func encode(_ p: Params, into encoder: MTLRenderCommandEncoder) {
+        var u = uniforms(p)
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setFragmentBytes(&u, length: MemoryLayout<SceneUniforms>.stride, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+    }
+
+    /// Renders a still picture of a scene, for thumbnails.
+    static func image(_ p: Params, width: Int, height: Int) -> CGImage? {
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        desc.usage = [.renderTarget]
+        desc.storageMode = .managed
+        guard let texture = device.makeTexture(descriptor: desc), let buffer = queue.makeCommandBuffer() else { return nil }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        encode(p, into: encoder)
+        encoder.endEncoding()
+        if let blit = buffer.makeBlitCommandEncoder() { blit.synchronize(resource: texture); blit.endEncoding() }
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        texture.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+}
+
+/// Draws the built-in scene on the desktop or in the preview, seen from wherever your head (or pointer) is.
+final class TunnelView: MTKView {
     private var link: CADisplayLink?
     private let start = Date()
     private var dirty = true
+    private var colorMinute = -1
     private lazy var motion = MainActor.assumeIsolated { MotionSampler() }
     /// Fixed look direction for previews and screenshots; nil follows the live motion source.
     var fixedLook: CGPoint?
 
     override init(frame frameRect: CGRect, device: MTLDevice?) {
-        queue = Self.sharedDevice.makeCommandQueue()!
-        super.init(frame: frameRect, device: Self.sharedDevice)
+        super.init(frame: frameRect, device: SceneRenderer.device)
         isPaused = true
         enableSetNeedsDisplay = false
         colorPixelFormat = .bgra8Unorm
@@ -284,6 +616,11 @@ final class TunnelView: MTKView {
             }
             if s.sceneEffect != .still { needsDraw = true }
         }
+        // Time of Day colours change slowly: redraw once a minute.
+        if s.scenePalette == .timeOfDay {
+            let minute = Calendar.current.component(.minute, from: Date())
+            if minute != colorMinute { colorMinute = minute; needsDraw = true }
+        }
         if needsDraw {
             dirty = false
             draw()
@@ -292,73 +629,78 @@ final class TunnelView: MTKView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let pass = currentRenderPassDescriptor, let drawable = currentDrawable,
-              let buffer = queue.makeCommandBuffer(),
+              let buffer = SceneRenderer.queue.makeCommandBuffer(),
               let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
-        var u = uniforms()
-        encoder.setRenderPipelineState(Self.pipeline)
-        encoder.setFragmentBytes(&u, length: MemoryLayout<TunnelUniforms>.stride, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        SceneRenderer.encode(params(), into: encoder)
         encoder.endEncoding()
         buffer.present(drawable)
         buffer.commit()
     }
 
-    private func uniforms() -> TunnelUniforms {
+    private func params() -> SceneRenderer.Params {
         let s = settings
         let look = fixedLook ?? MainActor.assumeIsolated { motion.current }
-        let aspect = Float(bounds.width / max(bounds.height, 1))
         // How far the viewpoint can travel: head tracking gets the biggest range for the full illusion.
         let reach = Float(0.5 + s.intensity * 1.3) * (s.motionSource == .head ? 1.35 : 1.0)
-        let eye = SIMD3<Float>(Float(look.x) * reach * aspect * 0.55, Float(look.y) * reach * 0.55, -2.6)
-        let t = motionPaused ? 0 : Float(Date().timeIntervalSince(start))
-        var phase: Float = 0
-        var stepDepth: Float = 0.62
-        switch s.sceneEffect {
-        case .still: break
-        case .flow: phase = (t * 0.22).truncatingRemainder(dividingBy: 1)
-        case .breathe: stepDepth *= 1 + 0.28 * sin(t * 0.55)
-        }
-        let c = s.scenePalette.colors
-        return TunnelUniforms(eye: eye, aspect: aspect, surface: c.surface, phase: phase, deep: c.deep,
-                              stepDepth: stepDepth, glow: c.glow, ratio: 0.86, steps: 20)
+        return SceneRenderer.Params(shape: s.sceneShape, colors: s.sceneColors(), effect: s.sceneEffect,
+                                    look: look, reach: reach, aspect: Float(bounds.width / max(bounds.height, 1)),
+                                    time: motionPaused ? 0 : Float(Date().timeIntervalSince(start)))
     }
 }
 
-/// The tunnel scene inside SwiftUI (the live preview on the Wallpaper page).
+/// The scene inside SwiftUI (the live preview on the Wallpaper and Motion pages).
 struct TunnelPreview: NSViewRepresentable {
     func makeNSView(context: Context) -> TunnelView { TunnelView(frame: .zero) }
     func updateNSView(_ view: TunnelView, context: Context) {}
 }
 
-/// A small drawn picture of the tunnel in a palette, for the scene picker.
+/// Rendered thumbnails, cached by scene and colours.
+@MainActor
+enum SceneThumbnails {
+    private static var cache: [String: NSImage] = [:]
+
+    static func image(_ shape: SceneShape, _ colors: SceneColors) -> NSImage? {
+        let key = "\(shape.rawValue)|\(colors.key)"
+        if let hit = cache[key] { return hit }
+        if cache.count > 150 { cache.removeAll() }   // colour pickers make many one-off colours
+        let params = SceneRenderer.Params(shape: shape, colors: colors, look: CGPoint(x: 0.55, y: 0.35), aspect: 1.6)
+        guard let cg = SceneRenderer.image(params, width: 320, height: 200) else { return nil }
+        let image = NSImage(cgImage: cg, size: NSSize(width: 160, height: 100))
+        cache[key] = image
+        return image
+    }
+}
+
+/// A small rendered picture of a scene, for the pickers.
 struct SceneThumbnail: View {
-    let palette: ScenePalette
+    @EnvironmentObject var model: AppModel
+    var shape: SceneShape? = nil
+    var palette: ScenePalette? = nil
     var selected = false
 
     var body: some View {
-        Canvas { ctx, size in
-            let steps = 11
-            for i in 0..<steps {
-                let f = CGFloat(i) / CGFloat(steps)
-                let s = pow(0.86, CGFloat(i))
-                let rect = CGRect(x: size.width * (1 - s) / 2, y: size.height * (1 - s) / 2,
-                                  width: size.width * s, height: size.height * s)
-                let shade = 1 - f * 0.85
-                let c = palette.colors
-                let mix = { (a: Float, b: Float) in Double(a) * shade + Double(b) * (1 - shade) }
-                let color = Color(red: mix(c.surface.x, c.deep.x), green: mix(c.surface.y, c.deep.y), blue: mix(c.surface.z, c.deep.z))
-                ctx.fill(Path(rect), with: .color(color))
-                if let glow = palette.glowSwatch {
-                    ctx.stroke(Path(rect), with: .color(glow.opacity(0.9 - f * 0.6)), lineWidth: 1)
-                } else {
-                    ctx.stroke(Path(rect), with: .color(.black.opacity(0.10)), lineWidth: 1)
-                }
+        let s = model.settings
+        Group {
+            if let image = SceneThumbnails.image(shape ?? s.sceneShape, s.sceneColors(palette)) {
+                Image(nsImage: image).resizable()
+            } else {
+                Rectangle().fill(s.sceneColors(palette).surfaceColor)
             }
         }
         .aspectRatio(16 / 10, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
             .strokeBorder(selected ? Theme.glow : Color.white.opacity(0.12), lineWidth: selected ? 2.5 : 1))
+        .overlay(alignment: .bottomTrailing) {
+            if palette == .timeOfDay || palette == .custom {
+                Image(systemName: palette == .timeOfDay ? "sun.horizon.fill" : "paintpalette.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(4)
+                    .background(Circle().fill(.black.opacity(0.45)))
+                    .padding(5)
+            }
+        }
         .shadow(color: selected ? Theme.glow.opacity(0.5) : .clear, radius: 10)
     }
 }

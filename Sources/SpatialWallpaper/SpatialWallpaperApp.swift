@@ -16,6 +16,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["VANTA_STORAGE"] != nil {
             MainActor.assumeIsolated { Self.prepareScreenshot() }
         }
+        // Renders the main window's SwiftUI content off-screen (works while the screen is locked; Metal views stay blank).
+        if let out = ProcessInfo.processInfo.environment["VANTA_RENDER_WINDOW"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                MainActor.assumeIsolated {
+                    let host = NSHostingView(rootView: ContentView().environmentObject(AppModel.shared).frame(width: 1280, height: 800))
+                    host.frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
+                    let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+                    window.contentView = host
+                    window.orderFrontRegardless()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        host.layoutSubtreeIfNeeded()
+                        if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                            host.cacheDisplay(in: host.bounds, to: rep)
+                            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                        }
+                        NSApp.terminate(nil)
+                    }
+                }
+            }
+        }
         #endif
         MainActor.assumeIsolated { AppModel.shared.restore() }
     }
@@ -83,6 +103,29 @@ struct SpatialWallpaperApp: App {
         // Debug: `SpatialWallpaper --extract <photo> <outdir>` writes the depth map;
         // `--render <photo> <outdir>` also writes frames at the left/right/up/down extremes.
         let args = CommandLine.arguments
+        #if DEBUG
+        // Debug: `SpatialWallpaper --scenes <outdir> [look-x look-y]` renders every scene to PNGs.
+        if let i = args.firstIndex(of: "--scenes"), args.count > i + 1 {
+            let out = URL(fileURLWithPath: args[i + 1])
+            let look = args.count > i + 3 ? CGPoint(x: Double(args[i + 2]) ?? 0, y: Double(args[i + 3]) ?? 0) : CGPoint(x: 0.6, y: 0.35)
+            for shape in SceneShape.allCases {
+                for palette in [ScenePalette.porcelain, .neon, .sunset] {
+                    for effect in [SceneEffect.still, .flow] {
+                        let p = SceneRenderer.Params(shape: shape, colors: palette.colors(custom: CustomSceneColors()),
+                                                     effect: effect, look: look, reach: 2.0, aspect: 1.6, time: 1.7)
+                        if let img = SceneRenderer.image(p, width: 960, height: 600) {
+                            try? ImageIOHelper.write(img, to: out.appendingPathComponent("\(shape.rawValue)-\(palette.rawValue)-\(effect.rawValue).png"), type: .png)
+                        }
+                    }
+                }
+            }
+            exit(0)
+        }
+        if ProcessInfo.processInfo.environment["VANTA_STORAGE"] != nil,
+           let shape = ProcessInfo.processInfo.environment["VANTA_SHAPE"].flatMap(SceneShape.init(rawValue:)) {
+            MainActor.assumeIsolated { AppModel.shared.settings.sceneShape = shape }
+        }
+        #endif
         if let i = args.firstIndex(where: { $0 == "--extract" || $0 == "--render" }), args.count > i + 2 {
             do {
                 let start = Date()

@@ -3,7 +3,7 @@ import Combine
 import ServiceManagement
 import UniformTypeIdentifiers
 
-enum MotionSource: String, Codable, CaseIterable, Identifiable {
+enum MotionSource: String, Codable, CaseIterable, Identifiable, Sendable {
     case pointer, head, drift
     var id: Self { self }
     var label: String {
@@ -43,6 +43,9 @@ struct WallpaperSettings: Codable, Equatable {
     var zoomTilt: Bool = true
     var breathing: Bool = false
     var idleMotion: Bool = true
+    /// Head tracking: how far the scene moves for a given head movement, and where "straight ahead" is.
+    var headSensitivity: Double = 1.0
+    var headCenter: CGPoint = .zero
     // Clock
     var showClock: Bool = true
     var clockScale: Double = 1.0
@@ -61,7 +64,9 @@ struct WallpaperSettings: Codable, Equatable {
     var showIntro = false
     // Wallpaper content: the built-in head-tracked scene is the default until a photo is chosen.
     var wallpaperKind: WallpaperKind = .scene
+    var sceneShape: SceneShape = .tunnel
     var scenePalette: ScenePalette = .porcelain
+    var customColors = CustomSceneColors()
     var sceneEffect: SceneEffect = .still
     var showDockIcon = true
     var showMenuBarIcon = true
@@ -118,8 +123,23 @@ final class AppModel: ObservableObject {
             if settings.rotation != oldValue.rotation { defaults.set(Date(), forKey: Keys.lastRotation) }
             if settings.showDockIcon != oldValue.showDockIcon { applyDockIcon() }
             if settings.wallpaperKind != oldValue.wallpaperKind { refreshWallpaper() }
+            if settings.headCenter != oldValue.headCenter || settings.headSensitivity != oldValue.headSensitivity {
+                HeadTracker.shared.calibrate(center: settings.headCenter, sensitivity: settings.headSensitivity)
+            }
             updateHeadTracking()
         }
+    }
+
+    /// Makes where your head is right now the middle of the view. Returns false if no face is in view.
+    @discardableResult
+    func recenterHead() -> Bool {
+        guard let raw = HeadTracker.shared.latestRaw() else {
+            errorMessage = "Couldn't see your face. Sit where you normally do, facing the screen, and try again."
+            return false
+        }
+        errorMessage = nil
+        settings.headCenter = raw
+        return true
     }
 
     private enum Keys {
@@ -163,6 +183,7 @@ final class AppModel: ObservableObject {
         power.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         library.onItemReady = { [weak self] id in self?.itemReady(id) }
         power.onChange = { [weak self] in self?.powerChanged() }
+        HeadTracker.shared.calibrate(center: settings.headCenter, sensitivity: settings.headSensitivity)
     }
 
     var animationPaused: Bool {
@@ -286,9 +307,10 @@ final class AppModel: ObservableObject {
 
     var showsScene: Bool { settings.wallpaperKind == .scene || library.readyItems.isEmpty }
 
-    /// Uses the built-in scene in the given colours.
-    func selectScene(_ palette: ScenePalette? = nil) {
+    /// Uses the built-in scene, optionally changing its shape or colours.
+    func selectScene(_ palette: ScenePalette? = nil, shape: SceneShape? = nil) {
         if let palette { settings.scenePalette = palette }
+        if let shape { settings.sceneShape = shape }
         settings.wallpaperKind = .scene
         refreshWallpaper()
     }
@@ -377,6 +399,33 @@ final class AppModel: ObservableObject {
                 try? NSWorkspace.shared.setDesktopImageURL(library.originalURL(id), for: screen, options: [:])
             }
         }
+    }
+
+    // MARK: - Focus
+
+    /// What the wallpaper looked like before a Focus filter changed it.
+    private struct BeforeFocus: Codable {
+        var kind: WallpaperKind, shape: SceneShape, palette: ScenePalette, effect: SceneEffect, active: Bool
+    }
+
+    /// Remembers the wallpaper before a Focus changes it (only the first time, if Focus modes switch directly).
+    func focusBegan() {
+        guard defaults.data(forKey: "beforeFocus") == nil else { return }
+        let before = BeforeFocus(kind: settings.wallpaperKind, shape: settings.sceneShape, palette: settings.scenePalette,
+                                 effect: settings.sceneEffect, active: isActive)
+        defaults.set(try? JSONEncoder().encode(before), forKey: "beforeFocus")
+    }
+
+    /// Puts the wallpaper back how it was before the Focus.
+    func focusEnded() {
+        guard let data = defaults.data(forKey: "beforeFocus"),
+              let before = try? JSONDecoder().decode(BeforeFocus.self, from: data) else { return }
+        defaults.removeObject(forKey: "beforeFocus")
+        settings.sceneShape = before.shape
+        settings.scenePalette = before.palette
+        settings.sceneEffect = before.effect
+        settings.wallpaperKind = before.kind
+        if before.active != isActive { setActive(before.active) } else { refreshWallpaper() }
     }
 
     // MARK: - Rotation

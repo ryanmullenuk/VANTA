@@ -11,15 +11,32 @@ final class HeadTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate,
     private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "SpatialWallpaper.HeadTracker")
     private let lock = NSLock()
-    private var position: CGPoint?
+    /// Raw head position before calibration: 0,0 is the middle of the camera's view.
+    private var raw: CGPoint?
     private var stamp = Date.distantPast
+    /// Where "looking straight ahead" is, and how strongly head movement moves the scene.
+    private var center = CGPoint.zero
+    private var sensitivity: CGFloat = 1
     private var configured = false
     private var lastProcessed = Date.distantPast
 
     /// Latest head position in -1...1 (x right, y up), or nil if no face was seen recently.
     func latest(maxAge: TimeInterval) -> CGPoint? {
         lock.lock(); defer { lock.unlock() }
-        return Date().timeIntervalSince(stamp) < maxAge ? position : nil
+        guard Date().timeIntervalSince(stamp) < maxAge, let raw else { return nil }
+        let gain = 2.2 * sensitivity
+        func c(_ v: CGFloat) -> CGFloat { max(-1, min(1, v)) }
+        return CGPoint(x: c((raw.x - center.x) * gain), y: c((raw.y - center.y) * gain))
+    }
+
+    /// The uncalibrated position, used to set a new centre. Nil if no face was seen in the last second.
+    func latestRaw() -> CGPoint? {
+        lock.lock(); defer { lock.unlock() }
+        return Date().timeIntervalSince(stamp) < 1 ? raw : nil
+    }
+
+    func calibrate(center: CGPoint, sensitivity: Double) {
+        lock.lock(); self.center = center; self.sensitivity = CGFloat(sensitivity); lock.unlock()
     }
 
     func start(completion: @escaping @Sendable (String?) -> Void) {
@@ -42,7 +59,7 @@ final class HeadTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate,
     func stop() {
         queue.async {
             if self.session.isRunning { self.session.stopRunning() }
-            self.lock.lock(); self.position = nil; self.lock.unlock()
+            self.lock.lock(); self.raw = nil; self.lock.unlock()
         }
     }
 
@@ -73,10 +90,8 @@ final class HeadTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate,
         guard let face = request.results?.max(by: { $0.boundingBox.width < $1.boundingBox.width }) else { return }
         let box = face.boundingBox
         // The camera image isn't mirrored: moving to your right moves your face left in frame.
-        let gain: CGFloat = 2.2
-        let p = CGPoint(x: max(-1, min(1, -(box.midX - 0.5) * 2 * gain)),
-                        y: max(-1, min(1, (box.midY - 0.55) * 2 * gain)))
-        lock.lock(); position = p; stamp = now; lock.unlock()
+        let p = CGPoint(x: -(box.midX - 0.5) * 2, y: (box.midY - 0.55) * 2)
+        lock.lock(); raw = p; stamp = now; lock.unlock()
     }
 }
 
