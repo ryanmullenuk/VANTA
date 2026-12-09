@@ -105,6 +105,8 @@ final class AppModel: ObservableObject {
     /// True until the intro has been seen once on this Mac.
     var isFirstLaunch: Bool { !defaults.bool(forKey: "introSeen") }
     func markIntroSeen() { defaults.set(true, forKey: "introSeen") }
+    /// The scene picker sheet.
+    @Published var showScenePicker = false
     /// The guided tour's current step, or nil when it isn't showing.
     @Published var tourStep: Int?
     var tourSeen: Bool { defaults.bool(forKey: "tourSeen") }

@@ -32,10 +32,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let out = ProcessInfo.processInfo.environment["VANTA_RENDER_WINDOW"] {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                 MainActor.assumeIsolated {
-                    let picker = ProcessInfo.processInfo.environment["VANTA_PAGE"] == "picker"
-                    let size = picker ? NSSize(width: 780, height: 660) : NSSize(width: 1280, height: 800)
-                    let root = picker ? AnyView(ScenePickerSheet().environmentObject(AppModel.shared))
-                                      : AnyView(ContentView().environmentObject(AppModel.shared).frame(width: 1280, height: 800))
+                    TunnelPreview.stillForScreenshots = true
+                    let env = ProcessInfo.processInfo.environment
+                    let size = NSSize(width: 1280, height: 800)
+                    let main = ContentView().environmentObject(AppModel.shared).frame(width: 1280, height: 800)
+                    let root: AnyView
+                    if env["VANTA_PICKER"] != nil {
+                        // The scene picker as a sheet over the window.
+                        root = AnyView(ZStack(alignment: .top) {
+                            main
+                            Color.black.opacity(0.28)
+                            ScenePickerSheet().environmentObject(AppModel.shared)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .shadow(color: .black.opacity(0.5), radius: 30, y: 12)
+                                .padding(.top, 28)
+                        }.frame(width: 1280, height: 800))
+                    } else {
+                        root = AnyView(main)
+                    }
                     let host = NSHostingView(rootView: root)
                     host.frame = NSRect(origin: .zero, size: size)
                     let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -67,6 +81,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let scene = env["VANTA_SCENE"], let palette = ScenePalette(rawValue: scene) { model.selectScene(palette) }
         if let add = env["VANTA_ADD"], model.library.items.isEmpty {
             model.addPhotos(add.split(separator: ":").map { URL(fileURLWithPath: String($0)) })
+        }
+        if env["VANTA_PICKER"] != nil && env["VANTA_RENDER_WINDOW"] == nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { model.showScenePicker = true }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             for w in NSApp.windows where w.identifier?.rawValue.hasPrefix("main") == true {

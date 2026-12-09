@@ -114,6 +114,7 @@ struct ContentView: View {
             if let step, TourStep.all.indices.contains(step) { page = TourStep.all[step].page }
         }
         .sheet(isPresented: $model.showPaywall) { PaywallView().environmentObject(model) }
+        .sheet(isPresented: $model.showScenePicker) { ScenePickerSheet().environmentObject(model) }
         .alert("Keep your spatial desktop after a restart?", isPresented: $model.showLoginPrompt) {
             Button("Open at Login") { model.launchAtLogin = true }
             Button("Not Now", role: .cancel) {}
@@ -510,7 +511,6 @@ struct ScenesSection: View {
 struct SceneButton: View {
     @EnvironmentObject var model: AppModel
     var large = false
-    @State private var open = false
 
     private var summary: String {
         let s = model.settings
@@ -520,7 +520,7 @@ struct SceneButton: View {
     }
 
     var body: some View {
-        Button { open = true } label: {
+        Button { model.showScenePicker = true } label: {
             HStack(spacing: 12) {
                 SceneThumbnail(selected: false).frame(width: large ? 112 : 64)
                 VStack(alignment: .leading, spacing: 2) {
@@ -545,7 +545,6 @@ struct SceneButton: View {
         }
         .buttonStyle(.plain)
         .help("Choose a spatial scene")
-        .sheet(isPresented: $open) { ScenePickerSheet().environmentObject(model) }
     }
 }
 
@@ -569,7 +568,8 @@ struct ScenePickerSheet: View {
                 .padding(.vertical, 16)
             }
         }
-        .frame(width: 780, height: 660)
+        .frame(width: 780, height: model.settings.scenePalette == .custom ? 660 : 440)
+        .animation(.easeInOut(duration: 0.2), value: model.settings.scenePalette == .custom)
     }
 }
 

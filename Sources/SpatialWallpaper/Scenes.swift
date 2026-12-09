@@ -741,7 +741,35 @@ final class TunnelView: MTKView {
 }
 
 /// The scene inside SwiftUI (the live preview on the Wallpaper and Motion pages).
-struct TunnelPreview: NSViewRepresentable {
+struct TunnelPreview: View {
+    /// Draw a still picture instead of the live Metal view (for off-screen screenshot renders).
+    nonisolated(unsafe) static var stillForScreenshots = false
+
+    var body: some View {
+        if Self.stillForScreenshots {
+            GeometryReader { g in
+                if let image = still(g.size) { Image(decorative: image, scale: 2) }
+            }
+        } else {
+            LiveTunnelPreview()
+        }
+    }
+
+    @MainActor private func still(_ size: CGSize) -> CGImage? {
+        guard size.width > 1, size.height > 1 else { return nil }
+        let s = AppModel.shared.settings
+        var look = CGPoint(x: 0.5, y: 0.3)
+        if let v = ProcessInfo.processInfo.environment["VANTA_LOOK"]?.split(separator: ",").compactMap({ Double($0) }), v.count == 2 {
+            look = CGPoint(x: v[0], y: v[1])
+        }
+        let reach = Float(0.5 + s.intensity * 1.3)
+        let p = SceneRenderer.Params(shape: s.sceneShape, colors: s.sceneColors(), effect: .still, look: look, reach: reach,
+                                     aspect: Float(size.width / size.height), time: 0)
+        return SceneRenderer.image(p, width: Int(size.width * 2), height: Int(size.height * 2))
+    }
+}
+
+private struct LiveTunnelPreview: NSViewRepresentable {
     func makeNSView(context: Context) -> TunnelView { TunnelView(frame: .zero) }
     func updateNSView(_ view: TunnelView, context: Context) {}
 }
