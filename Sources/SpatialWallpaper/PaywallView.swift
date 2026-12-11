@@ -21,7 +21,8 @@ struct PaywallView: View {
 
             Text(headline)
                 .font(Theme.titleFont)
-                .foregroundStyle(Theme.text)
+                .displayTracking(28)
+                .foregroundStyle(Theme.brand)
                 .multilineTextAlignment(.center)
                 .padding(.top, 22)
             Text(subheadline)
@@ -41,29 +42,24 @@ struct PaywallView: View {
             .padding(.vertical, 22)
 
             if store.busy {
-                ProgressView().controlSize(.regular).softControl().frame(height: 92)
+                ProgressView().controlSize(.regular).softControl().frame(height: 46)
             } else if !store.trialUsed {
                 Button { Task { await store.startTrial() } } label: {
-                    Text("Start\nFree Trial").multilineTextAlignment(.center).lineLimit(2)
+                    Label("Start Free Trial", systemImage: "sparkles")
                 }
-                .buttonStyle(GlowButtonStyle(diameter: 112))
+                .buttonStyle(GlowButtonStyle())
                 Button(store.lifetimePrice.map { "Or unlock now for \($0)" } ?? "Or unlock now") { Task { await store.buyLifetime() } }
                     .buttonStyle(.plain)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.glow)
+                    .foregroundStyle(Theme.cyan)
                     .padding(.top, 14)
             } else if !store.hasAccess {
                 Button { Task { await store.buyLifetime() } } label: {
-                    VStack(spacing: 2) {
-                        Text("Unlock")
-                        if let price = store.lifetimePrice {
-                            Text(price).font(.system(size: 12, weight: .medium)).opacity(0.85)
-                        }
-                    }
+                    Text(store.lifetimePrice.map { "Unlock for \($0)" } ?? "Unlock")
                 }
-                .buttonStyle(GlowButtonStyle(diameter: 104))
+                .buttonStyle(GlowButtonStyle())
             } else {
-                Button("Continue") { dismiss() }.buttonStyle(GlowButtonStyle(diameter: 104))
+                Button("Continue") { dismiss() }.buttonStyle(GlowButtonStyle())
             }
 
             Text(terms)
@@ -129,7 +125,7 @@ struct PaywallView: View {
         HStack(spacing: 12) {
             Image(systemName: symbol)
                 .font(.system(size: 14))
-                .foregroundStyle(Theme.glow)
+                .foregroundStyle(Theme.cyan)
                 .frame(width: 22)
             Text(text).font(.system(size: 13)).foregroundStyle(Theme.text)
         }
@@ -152,8 +148,8 @@ struct TrialBadge: View {
                 .foregroundStyle(Theme.text)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .background(Capsule().fill(Theme.glow.opacity(0.18)))
-                .overlay(Capsule().strokeBorder(Theme.glow.opacity(0.35)))
+                .background(Capsule().fill(Color.white.opacity(0.05)))
+                .overlay(Capsule().strokeBorder(Theme.brand.opacity(0.7), lineWidth: 1))
             }
             .buttonStyle(.plain)
             .padding(.leading, 6)

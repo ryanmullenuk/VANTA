@@ -49,7 +49,7 @@ struct VantaLogo: View {
         Group {
             switch style {
             case .solid:
-                shape.fill(LinearGradient(colors: [.white, Color(red: 0.62, green: 0.82, blue: 1.0)],
+                shape.fill(LinearGradient(colors: [.white, Color(red: 0.85, green: 0.78, blue: 1.0)],
                                           startPoint: .top, endPoint: .bottom),
                            style: FillStyle(eoFill: true))
             case .hairline:

@@ -79,9 +79,9 @@ struct ContentView: View {
         .overlay {
             if isDropTargeted {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Theme.glow, style: StrokeStyle(lineWidth: 3, dash: [10, 7]))
+                    .strokeBorder(Theme.brand, style: StrokeStyle(lineWidth: 2.5, dash: [10, 7]))
                     .padding(10)
-                    .shadow(color: Theme.glow.opacity(0.6), radius: 10)
+                    .shadow(color: Theme.magenta.opacity(0.6), radius: 10)
                     .allowsHitTesting(false)
             }
         }
@@ -167,39 +167,46 @@ struct Sidebar: View {
         .padding(.horizontal, 10)
         .padding(.top, 8)
         .padding(.bottom, 16)
-        .background(Color.black.opacity(0.16))
+        .background(Color.black.opacity(0.35))
         .overlay(alignment: .trailing) { Rectangle().fill(Theme.cardStroke).frame(width: 1) }
     }
 
     private func header(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 12, weight: .medium))
+        Text(text.uppercased())
+            .font(.system(size: 10, weight: .semibold))
+            .kerning(1.3)
             .foregroundStyle(Theme.tertiary)
             .padding(.leading, 12)
-            .padding(.top, 16)
-            .padding(.bottom, 4)
+            .padding(.top, 18)
+            .padding(.bottom, 5)
     }
 
     private func row(_ p: Page, badge: String? = nil) -> some View {
         Button { page = p } label: {
             HStack(spacing: 11) {
                 Image(systemName: p.symbol)
-                    .font(.system(size: 14))
+                    .font(.system(size: 14, weight: page == p ? .semibold : .regular))
+                    .foregroundStyle(page == p ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(Theme.secondary))
                     .frame(width: 20)
                 Text(p == .home ? "Wallpaper" : p.title)
-                    .font(.system(size: 13.5))
+                    .font(.system(size: 13.5, weight: page == p ? .semibold : .regular))
                 Spacer()
                 if let badge {
                     Text(badge)
                         .font(.system(size: 11, weight: .semibold))
                         .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(Capsule().fill(Theme.glow.opacity(0.3)))
+                        .background(Capsule().fill(Theme.brand))
                 }
             }
-            .foregroundStyle(page == p ? Theme.text : Theme.text.opacity(0.82))
+            .foregroundStyle(page == p ? Theme.text : Theme.secondary)
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(page == p ? Theme.selection : .clear))
+            .background {
+                if page == p {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.selection)
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.cardStroke))
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -209,9 +216,9 @@ struct Sidebar: View {
     private var status: some View {
         HStack(spacing: 8) {
             Circle()
-                .fill(model.isActive ? Theme.glow : Theme.tertiary)
-                .frame(width: 8, height: 8)
-                .shadow(color: model.isActive ? Theme.glow : .clear, radius: 4)
+                .fill(model.isActive ? Color(red: 0.204, green: 0.78, blue: 0.349) : Theme.tertiary)
+                .frame(width: 7, height: 7)
+                .shadow(color: model.isActive ? Color.green.opacity(0.8) : .clear, radius: 4)
             Text(model.isActive ? (model.animationPaused ? "On · paused to save power" : "On your desktop") : "Off")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.secondary)
@@ -236,21 +243,29 @@ struct HomePage: View {
                 .padding(.horizontal, 40)
             Spacer(minLength: 20)
             VStack(spacing: 8) {
-                Text(title).font(Theme.heroFont).foregroundStyle(Theme.text)
+                Text(title).font(Theme.heroFont).displayTracking(40)
+                    .foregroundStyle(model.isActive || model.showsScene ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(Theme.text))
                 Text(subtitle)
-                    .font(.system(size: 14))
+                    .font(.system(size: 14.5))
                     .foregroundStyle(Theme.secondary)
                     .multilineTextAlignment(.center)
                 if model.library.items.isEmpty && !model.showsScene { howItWorks.padding(.top, 14) }
                 if (model.showsScene || !model.library.readyItems.isEmpty) && model.settings.motionSource != .head {
                     Button { model.settings.motionSource = .head } label: {
-                        Label("Try head tracking", systemImage: "person.fill.viewfinder")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.text)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(Capsule().fill(Theme.glow.opacity(0.22)))
-                            .overlay(Capsule().strokeBorder(Theme.glow.opacity(0.45)))
+                        HStack(spacing: 8) {
+                            Image(systemName: "person.fill.viewfinder")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 7).padding(.vertical, 3)
+                                .background(Capsule().fill(Theme.brand))
+                            Text("Try head tracking")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Theme.secondary)
+                        }
+                        .padding(.leading, 4).padding(.trailing, 12)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.white.opacity(0.04)))
+                        .overlay(Capsule().strokeBorder(Theme.strongStroke))
                     }
                     .buttonStyle(.plain)
                     .help("Use your camera to follow your head, so the scene moves as you lean and look around.")
@@ -279,16 +294,16 @@ struct HomePage: View {
             TunnelPreview()
                 .aspectRatio(16 / 10, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.14)))
-                .shadow(color: Theme.glow.opacity(0.35), radius: 40, y: 10)
-                .shadow(color: .black.opacity(0.35), radius: 18, y: 12)
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.strongStroke))
+                .shadow(color: Theme.violet.opacity(0.3), radius: 50, y: 14)
+                .shadow(color: .black.opacity(0.6), radius: 20, y: 14)
         } else if let layers = model.selectedLayers {
             SpatialPreview(layers: layers)
                 .aspectRatio(16 / 10, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.14)))
-                .shadow(color: Theme.pink.opacity(0.35), radius: 40, y: 10)
-                .shadow(color: .black.opacity(0.35), radius: 18, y: 12)
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.strongStroke))
+                .shadow(color: Theme.magenta.opacity(0.28), radius: 50, y: 14)
+                .shadow(color: .black.opacity(0.6), radius: 20, y: 14)
         } else if let id = model.selectedID, let thumb = model.library.thumbnails[id] {
             Image(nsImage: thumb)
                 .resizable()
@@ -323,8 +338,8 @@ struct HomePage: View {
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(Theme.text)
                 .frame(width: 20, height: 20)
-                .background(Circle().fill(Theme.glow.opacity(0.35)))
-            Image(systemName: symbol).foregroundStyle(Theme.glow)
+                .background(Circle().fill(Theme.brand))
+            Image(systemName: symbol).foregroundStyle(Theme.cyan)
             Text(text).foregroundStyle(Theme.secondary)
         }
         .font(.system(size: 12, weight: .medium))
@@ -358,17 +373,21 @@ struct HomePage: View {
     @ViewBuilder
     private var mainButton: some View {
         if model.showsScene {
-            Button(model.isActive ? "Stop" : "Start") { model.setActive(!model.isActive) }
+            Button { model.setActive(!model.isActive) } label: { startLabel }
                 .buttonStyle(GlowButtonStyle(active: model.isActive))
         } else if model.library.items.isEmpty {
-            Button("Add") { model.choosePhotos() }
+            Button { model.choosePhotos() } label: { Label("Add Photos", systemImage: "plus") }
                 .buttonStyle(GlowButtonStyle())
         } else {
-            Button(model.isActive ? "Stop" : "Start") { model.setActive(!model.isActive) }
+            Button { model.setActive(!model.isActive) } label: { startLabel }
                 .buttonStyle(GlowButtonStyle(active: model.isActive))
                 .disabled(model.library.readyItems.isEmpty)
                 .opacity(model.library.readyItems.isEmpty ? 0.5 : 1)
         }
+    }
+
+    private var startLabel: some View {
+        Label(model.isActive ? "Stop" : "Start on Desktop", systemImage: model.isActive ? "stop.fill" : "play.fill")
     }
 
     /// The current scene (click to choose another) and a way to switch to your own photos.
@@ -435,9 +454,9 @@ struct Thumbnail: View {
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(selected ? Theme.glow : Color.white.opacity(0.1), lineWidth: selected ? 2.5 : 1)
+                .strokeBorder(selected ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(Theme.cardStroke), lineWidth: selected ? 2 : 1)
         )
-        .shadow(color: selected ? Theme.glow.opacity(0.5) : .clear, radius: 8)
+        .shadow(color: selected ? Theme.magenta.opacity(0.45) : .clear, radius: 10)
         .overlay(alignment: .topTrailing) {
             if onWallpaper && (width ?? 200) > 100 {
                 Image(systemName: "checkmark.circle.fill")
@@ -459,17 +478,16 @@ struct ScenesSection: View {
         let s = model.settings
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Scenes").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
-                    Text("Made for head tracking. Lean and look around, like a window into another room.")
-                        .font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                VStack(alignment: .leading, spacing: 5) {
+                    Eyebrow(text: "Spatial scenes", symbol: "sparkles")
+                    Text("Step into another room.").font(.system(size: 22, weight: .bold)).displayTracking(22).foregroundStyle(Theme.text)
+                    Text("Made for head tracking. Lean and look around, like a window.")
+                        .font(.system(size: 12.5)).foregroundStyle(Theme.secondary)
                 }
                 Spacer()
-                Picker("Effect", selection: Binding(get: { model.settings.sceneEffect },
-                                                   set: { model.settings.sceneEffect = $0; model.selectScene() })) {
-                    ForEach(SceneEffect.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 220)
+                PillPicker(selection: Binding(get: { model.settings.sceneEffect },
+                                              set: { model.settings.sceneEffect = $0; model.selectScene() }),
+                           options: SceneEffect.allCases.map { ($0, $0.label) })
             }
             label("Shape")
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: SceneShape.allCases.count), spacing: 12) {
@@ -503,7 +521,7 @@ struct ScenesSection: View {
     }
 
     private func label(_ text: String) -> some View {
-        Text(text.uppercased()).font(.system(size: 10, weight: .semibold)).kerning(0.6).foregroundStyle(Theme.tertiary)
+        Text(text.uppercased()).font(.system(size: 10, weight: .semibold)).kerning(1.3).foregroundStyle(Theme.tertiary)
     }
 }
 
@@ -538,9 +556,9 @@ struct SceneButton: View {
             }
             .padding(6)
             .padding(.trailing, 10)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.cardRaised))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(model.showsScene ? Theme.glow.opacity(0.7) : Theme.cardStroke, lineWidth: model.showsScene ? 1.5 : 1))
+                .strokeBorder(model.showsScene ? AnyShapeStyle(Theme.brand.opacity(0.8)) : AnyShapeStyle(Theme.strongStroke), lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -561,7 +579,7 @@ struct ScenePickerSheet: View {
                 HStack {
                     Spacer()
                     Button("Done") { dismiss() }
-                        .buttonStyle(SoftButtonStyle())
+                        .buttonStyle(GlowButtonStyle(large: false))
                         .keyboardShortcut(.defaultAction)
                 }
                 .padding(.horizontal, 28)
@@ -616,7 +634,7 @@ struct LibraryPage: View {
                         .buttonStyle(SoftButtonStyle())
                 }
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Scene").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                    Eyebrow(text: "Scene", symbol: "sparkles")
                     HStack(spacing: 12) {
                         SceneButton(large: true)
                         if !model.showsScene {
@@ -624,7 +642,7 @@ struct LibraryPage: View {
                         }
                     }
                 }
-                Text("Your photos").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                Eyebrow(text: "Your photos", symbol: "photo.on.rectangle")
                 if model.library.items.isEmpty {
                     SoftCard {
                         VStack(spacing: 10) {
@@ -695,16 +713,16 @@ struct SettingsPage<Content: View>: View {
                         .aspectRatio(16 / 10, contentMode: .fit)
                         .frame(maxWidth: 420)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.14)))
-                        .shadow(color: Theme.glow.opacity(0.25), radius: 24, y: 8)
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.strongStroke))
+                        .shadow(color: Theme.violet.opacity(0.25), radius: 30, y: 10)
                         .frame(maxWidth: .infinity)
                 } else if showPreview, let layers = model.selectedLayers {
                     SpatialPreview(layers: layers)
                         .aspectRatio(16 / 10, contentMode: .fit)
                         .frame(maxWidth: 420)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.14)))
-                        .shadow(color: Theme.pink.opacity(0.25), radius: 24, y: 8)
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.strongStroke))
+                        .shadow(color: Theme.magenta.opacity(0.22), radius: 30, y: 10)
                         .frame(maxWidth: .infinity)
                 }
                 content
@@ -725,11 +743,8 @@ struct DisplaysPage: View {
             SoftCard {
                 SoftRow(title: "Photos", detail: "Show one photo everywhere, or a different photo on each display.",
                         showDivider: model.settings.displayMode == .different) {
-                    Picker("", selection: $model.settings.displayMode) {
-                        Text("Same on all").tag(DisplayMode.same)
-                        Text("Different on each").tag(DisplayMode.different)
-                    }
-                    .pickerStyle(.segmented).labelsHidden().frame(width: 230)
+                    PillPicker(selection: $model.settings.displayMode,
+                               options: [(.same, "Same on all"), (.different, "Different on each")])
                 }
                 if model.settings.displayMode == .different {
                     let screens = NSScreen.screens
@@ -774,10 +789,8 @@ struct MotionPage: View {
         SettingsPage(title: "Motion", subtitle: "How the scene moves and how deep it feels.", showPreview: true, scenePreview: true) {
             SoftCard {
                 SoftRow(title: "Follow", detail: followDetail) {
-                    Picker("", selection: $model.settings.motionSource) {
-                        ForEach(MotionSource.allCases) { Text($0.label).tag($0) }
-                    }
-                    .pickerStyle(.segmented).labelsHidden().frame(width: 290)
+                    PillPicker(selection: $model.settings.motionSource,
+                               options: MotionSource.allCases.map { ($0, $0.label) })
                 }
                 if model.settings.motionSource == .head {
                     SoftRow(title: "Sensitivity", detail: "How far the scene moves when you move your head.") {
@@ -874,13 +887,14 @@ struct PowerPage: View {
         SettingsPage(title: "Power", subtitle: "Keep it smooth without draining your battery.") {
             if model.animationPaused {
                 HStack(spacing: 10) {
-                    Image(systemName: "leaf.fill").foregroundStyle(Theme.glow)
+                    Image(systemName: "leaf.fill").foregroundStyle(Theme.cyan)
                     Text("Motion is paused right now to save power.").foregroundStyle(Theme.text)
                 }
                 .font(.system(size: 13))
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.glow.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(Theme.cyan.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.cyan.opacity(0.2)))
             }
             SoftCard {
                 SoftRow(title: "Pause on battery", detail: model.power.onBattery ? "Running on battery now." : "Plugged in now.") {
@@ -891,12 +905,7 @@ struct PowerPage: View {
                 }
                 SoftRow(title: "Frame rate", detail: "Lower uses less energy. The wallpaper also stops drawing whenever it's covered.",
                         showDivider: false) {
-                    Picker("", selection: $model.settings.frameRate) {
-                        Text("30").tag(30)
-                        Text("60").tag(60)
-                        Text("120").tag(120)
-                    }
-                    .pickerStyle(.segmented).labelsHidden().frame(width: 160)
+                    PillPicker(selection: $model.settings.frameRate, options: [(30, "30"), (60, "60"), (120, "120")])
                 }
             }
         }

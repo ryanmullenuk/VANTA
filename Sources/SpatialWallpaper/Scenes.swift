@@ -810,7 +810,7 @@ struct SceneThumbnail: View {
         .aspectRatio(16 / 10, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(selected ? Theme.glow : Color.white.opacity(0.12), lineWidth: selected ? 2.5 : 1))
+            .strokeBorder(selected ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(Theme.cardStroke), lineWidth: selected ? 2 : 1))
         .overlay(alignment: .bottomTrailing) {
             if palette == .timeOfDay || palette == .custom {
                 Image(systemName: palette == .timeOfDay ? "sun.horizon.fill" : "paintpalette.fill")
@@ -821,6 +821,6 @@ struct SceneThumbnail: View {
                     .padding(5)
             }
         }
-        .shadow(color: selected ? Theme.glow.opacity(0.5) : .clear, radius: 10)
+        .shadow(color: selected ? Theme.magenta.opacity(0.45) : .clear, radius: 10)
     }
 }

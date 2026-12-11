@@ -115,10 +115,11 @@ struct TourOverlay: View {
             HStack(spacing: 10) {
                 Image(systemName: step.symbol)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.glow)
+                    .foregroundStyle(.white)
                     .frame(width: 30, height: 30)
-                    .background(Circle().fill(Theme.glow.opacity(0.18)))
-                Text(step.title).font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+                    .background(Circle().fill(Theme.brand))
+                    .shadow(color: Theme.magenta.opacity(0.5), radius: 8, y: 3)
+                Text(step.title).font(.system(size: 17, weight: .bold)).displayTracking(17).foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
             }
             Text(step.text)
@@ -145,7 +146,7 @@ struct TourOverlay: View {
                 Button(index == 0 ? "Show Me" : (isLast ? "Done" : "Next")) {
                     if isLast { model.endTour() } else { model.tourStep = index + 1 }
                 }
-                .buttonStyle(SoftButtonStyle())
+                .buttonStyle(GlowButtonStyle(large: false))
                 .keyboardShortcut(.defaultAction)
             }
             .padding(.top, 4)
@@ -153,9 +154,12 @@ struct TourOverlay: View {
         .padding(18)
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(LinearGradient(colors: [Theme.indigo, Theme.violet], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .fill(Theme.raised.opacity(0.96))
         )
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.18)))
-        .shadow(color: .black.opacity(0.45), radius: 24, y: 10)
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.strongStroke))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.14), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.3))))
+        .shadow(color: Theme.violet.opacity(0.25), radius: 30, y: 10)
+        .shadow(color: .black.opacity(0.6), radius: 24, y: 10)
     }
 }
