@@ -575,7 +575,7 @@ struct ScenePickerSheet: View {
         ZStack {
             SoftBackground()
             VStack(spacing: 0) {
-                ScrollView { ScenesSection().padding(28) }
+                ScrollView(showsIndicators: false) { ScenesSection().padding(28) }
                 HStack {
                     Spacer()
                     Button("Done") { dismiss() }
