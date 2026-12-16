@@ -27,3 +27,12 @@
 2. Owner completes the App Review contact details (and refreshes the review notes), publishes App Privacy, and decides on China.
 3. Run a TestFlight pass (see ROADMAP.md, "Now").
 4. Owner submits for review.
+
+## Recovery check (16 Dec 2026)
+This was run from a fresh `git clone https://github.com/ryanmullenuk/VANTA.git` into an empty folder, at commit `993eb5b`.
+- `./scripts/fetch-model.sh`: the model downloaded from Hugging Face. ✅
+- `swift build -c release -Xswiftc -DDIRECT_BUILD`: build complete. ✅
+- `./scripts/build-app.sh`: packaged `VANTA Spatial.app` with the model, icon and splash. ✅
+- `xcodebuild … -scheme "VANTA Spatial" -configuration Release CODE_SIGNING_ALLOWED=NO build`: **BUILD SUCCEEDED**. The bundle contains the compiled model, `Assets.car`, the privacy manifest, `Splash.mp4`, and App Intents metadata (7 actions, 4 enums, 4 shortcuts). ✅
+- Tests: none exist yet (no test target). ⚠️
+- Not covered: a signed archive and upload from the clone. That needs the owner's Apple account in Xcode; the same project archived and uploaded fine on 11 Dec.
