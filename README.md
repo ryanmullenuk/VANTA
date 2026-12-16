@@ -1,58 +1,52 @@
 # VANTA Spatial
 
-A macOS app that turns any photo into a live, depth-layered desktop wallpaper.
+**The spatial wallpaper your Mac should have come with, and it follows your head.**
 
-- **Per-pixel depth**: Depth Anything V2 (Apple's Core ML conversion, on-device) estimates how far away every pixel is. If the photo has camera depth (iPhone Portrait, dual camera, LiDAR), it's blended in.
-- **Edge refinement**: a guided filter snaps depth edges onto the photo's real edges.
-- **Background fill**: a second, background-only layer is built per photo (near objects removed, filled sideways from the surrounding background). The renderer switches to it wherever the front layer would stretch across a gap.
-- **Depth-parallax renderer**: a Metal shader ray-marches the depth map per screen pixel, with depth-aware zoom (near grows faster than far), a slight perspective tilt and an optional breathing zoom.
-- **Motion sources**: pointer, head tracking through the webcam (Vision face detection, on-device), or a gentle drift.
-- **Clock in the scene**: a Lock Screen-style clock placed at a real depth between the subject and the background.
-- **Photo library**: add photos or whole folders; processing runs in the background, one at a time.
-- **Rotation**: every 15 minutes, hourly, daily or at login, optionally shuffled, with a crossfade.
-- **Displays**: the same photo on all displays or a different one on each.
-- **Power**: pause on battery or in Low Power Mode, a 30/60/120 fps cap, and no rendering while the desktop is covered.
-- Runs at desktop level under your icons, on every Space. Menu bar control, launch at login.
+VANTA Spatial is a macOS app (14+) that turns your desktop into a window. Built-in head-tracked scenes (Galaxy, Orbs, Tunnel, Rings, Grid Room, Pins) and any photo you add are given real depth. They move as you lean and look around (webcam head tracking, on device), or follow the pointer. It's sold on the Mac App Store with a 7-day free trial, then £2.99 lifetime.
 
-Requires macOS 14 or later.
+![VANTA Spatial](docs/images/new-look-home.png)
 
-## Build
+## Quick start
 
 ```bash
-./scripts/fetch-model.sh   # once: downloads the ~49 MB depth model
-./scripts/build-app.sh
-open "build/Spatial Wallpaper.app"
+./scripts/fetch-model.sh   # once: downloads the ~49 MB depth model (not in git)
+./scripts/install.sh       # builds the direct (unlocked) version and installs it to /Applications
 ```
 
-The app is ad-hoc signed. To share it with others you'd need a Developer ID signature and notarization.
+The App Store version is built from `VANTA Spatial.xcodeproj`. See [BUILD_AND_DEPLOY.md](BUILD_AND_DEPLOY.md).
 
-## Layout
+## Documentation
 
-| File | What it does |
+| File | What's in it |
 |---|---|
-| `LayerExtractor.swift` | Depth estimation, camera depth, guided filter, background layer, clock plane |
-| `SpatialView.swift` | Metal depth-parallax renderer and clock |
-| `WallpaperController.swift` | Desktop-level windows, one per display, crossfades |
-| `AppModel.swift` | Settings, rotation, per-display assignment, wallpaper on/off |
-| `PhotoLibrary.swift` | Library storage (`~/Library/Application Support/Spatial Wallpaper/Library`), background processing queue |
-| `MotionAndPower.swift` | Webcam head tracker, power/battery monitor |
-| `ContentView.swift` | Main window and menu bar UI |
+| [CURRENT_STATE.md](CURRENT_STATE.md) | Exactly where development is, and what's next |
+| [HANDOVER.md](HANDOVER.md) | Taking over the project, plus a ready-made recovery prompt for a new AI |
+| [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) | Purpose, audience, the owner's preferences and working rules |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | How the code fits together |
+| [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) | Colours, type, components, visual direction |
+| [FEATURES.md](FEATURES.md) | Implemented, unverified, partial and planned features |
+| [ROADMAP.md](ROADMAP.md) | Priorities |
+| [DECISIONS.md](DECISIONS.md) | Why things are the way they are |
+| [KNOWN_ISSUES.md](KNOWN_ISSUES.md) | Bugs, limitations, untested areas |
+| [CHANGELOG.md](CHANGELOG.md) | Build-by-build history |
+| [BUILD_AND_DEPLOY.md](BUILD_AND_DEPLOY.md) | Building, screenshots, signing, uploading |
+| [APP_STORE.md](APP_STORE.md) | App Store Connect configuration and listing text |
+| [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | Instructions for AI coding agents |
+| [PRIVACY.md](PRIVACY.md) / [SUPPORT.md](SUPPORT.md) | Public privacy policy and support page (linked from the App Store) |
 
-Debug: `SpatialWallpaper --extract <photo> <outdir>` writes the depth map; `--render` also writes frames at the pointer extremes.
+## Repository layout
 
-## Mac App Store release
+```
+Sources/SpatialWallpaper/   all Swift sources (shared by both builds)
+VANTA Spatial.xcodeproj     App Store build (sandboxed, StoreKit, App Intents)
+Xcode/                      Info.plist, entitlements, privacy manifest, asset catalogue (app icon)
+Resources/                  icon source, wordmark SVG, intro video
+scripts/                    fetch-model, build-app, install, make-icon
+marketing/app-store/        App Store screenshots
+docs/images/                look previews used in the docs
+Models/                     depth model (gitignored; fetched by script)
+```
 
-`VANTA Spatial.xcodeproj` builds the App Store version (bundle ID `com.vanta.spatial`, sandboxed, team `82XX49T84C`).
-The Swift package and `scripts/` are still there for quick local builds.
+## Privacy
 
-1. Run `./scripts/fetch-model.sh` once if `Models/` is missing (the project bundles the depth model from there).
-2. Open `VANTA Spatial.xcodeproj` in Xcode. Under Settings → Accounts, make sure your developer account is signed in.
-3. In App Store Connect, create a new **macOS** app with bundle ID `com.vanta.spatial`. Xcode registers the ID for you the first time you sign.
-4. Set the run destination to **My Mac**, bump **Version / Build** in the target's General tab when needed, then choose **Product → Archive**.
-5. In the Organizer, choose **Distribute App → App Store Connect → Upload**.
-
-App Store notes:
-- Sandbox entitlements: camera (head tracking) and read-only access to photos the user picks or drops.
-  Each imported photo is copied into the app's container until processing finishes, so imports survive a restart.
-- `Xcode/PrivacyInfo.xcprivacy` declares the UserDefaults and file-timestamp API reasons. The app collects no data.
-- `ITSAppUsesNonExemptEncryption` is `NO`, so there's no export-compliance question on upload.
+Everything runs on your Mac. Photos and camera frames never leave it. No accounts, analytics or tracking. See [PRIVACY.md](PRIVACY.md).

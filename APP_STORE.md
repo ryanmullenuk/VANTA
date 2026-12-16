@@ -10,6 +10,11 @@
 | App Store Connect app ID | `6842972716` |
 | Team ID | `82XX49T84C` |
 | Primary language | English (U.K.) |
+| SKU | `VANTASPATIAL-MAC-001` |
+| Category | Utilities (secondary: Graphics & Design) |
+| Age rating | 4+ |
+| Availability | Free, all 175 regions (consider removing China mainland: it asks for AI-content declarations because of the on-device depth model) |
+| Subtitle | Head-tracked 3D wallpapers |
 | Version in preparation | 1.0. Build **5** uploaded on 11 Dec 2026; build 4 was attached as of 11 Dec |
 | Support URL | https://github.com/ryanmullenuk/VANTA/blob/main/SUPPORT.md (needs the repo to be public; see KNOWN_ISSUES.md) |
 | Privacy policy | `PRIVACY.md` in this repo |
@@ -74,6 +79,44 @@ Everything happens on your Mac. Your photos and camera never leave it. No accoun
 TRY IT FREE
 Use every feature, including head tracking, free for 7 days. The trial doesn't renew or charge you. Love it? Keep VANTA Spatial forever with a single one-time purchase. No subscription.
 ```
+
+## In-app purchase metadata
+
+| Product | Display name | Description |
+|---|---|---|
+| `com.vanta.spatial.trial` | 7-Day Free Trial | Try every feature free for 7 days. No charge. |
+| `com.vanta.spatial.lifetime` | Lifetime Access | Unlock VANTA Spatial forever. One-time purchase. |
+
+Both have review notes and a review screenshot (the paywall), and both are attached to the 1.0 submission.
+
+## App Review notes (currently saved; partly stale, see KNOWN_ISSUES.md)
+
+```
+VANTA Spatial makes a photo into a live 3D desktop wallpaper. No account or sign-in is needed.
+
+How to test:
+1. Open the app. Add a photo with "Add Photos" (or drag one in). It takes a few seconds to process on-device.
+2. Press Start on the Wallpaper page. The paywall appears: tap "Start Free Trial" (free non-consumable com.vanta.spatial.trial, £0.00). The wallpaper then runs behind your desktop icons; move the pointer to see the depth.
+3. Lifetime Access (non-consumable com.vanta.spatial.lifetime, £2.99) is on the same sheet ("Or unlock now"), along with Restore Purchases. The trial badge in the sidebar reopens the sheet.
+
+The 7-day trial is measured from the trial purchase date in the App Store transaction. It never renews or charges. When it ends, the wallpaper stops until Lifetime Access is bought; the rest of the app stays usable.
+
+Camera: only used if the reviewer turns on Motion > Follow > Head (camera), to track head position on-device. Nothing is recorded or uploaded.
+```
+
+Suggested refresh: mention that a head-tracked scene shows straight away with no photo needed, and rename the camera line to "Motion > Follow > Head tracking".
+
+## Builds
+
+| Build | Uploaded | Notes |
+|---|---|---|
+| 1 | 4 Dec | First App Store build |
+| 2 | 6 Dec | Head-tracking push, Redeem Code |
+| 3 | 7 Dec | Head-tracked tunnel scenes as default |
+| 4 | 7 Dec | More scenes, Shortcuts and Focus, tour, Galaxy default. **Attached to 1.0** |
+| 5 | 11 Dec | denotch.app-style restyle. Uploaded, **not attached** |
+
+TestFlight: internal group "Internal" (the account holder only).
 
 ## Screenshots
 
